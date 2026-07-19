@@ -35,7 +35,20 @@ Ciclo de una petición: **interpretar intención → consultar memoria → consu
 
 **Hardware objetivo inicial:** NVIDIA Jetson Orin Nano Super — servidor personal, inferencia local, memoria y backend.
 
-> **Restricción clave:** 8GB de RAM compartida CPU+GPU. **No caben** todos los servicios a la vez con un modelo útil. Se corren los mínimos por fase (ver `ROADMAP.md`). Un modelo 3–4B Q4 ya ocupa buena parte de la memoria.
+> **Restricción clave:** 8GB de RAM compartida CPU+GPU (**memoria unificada**). **No caben** todos los servicios a la vez con un modelo útil. Se corren los mínimos por fase (ver `ROADMAP.md`). Un modelo 3–4B Q4 ya ocupa buena parte de la memoria.
+
+### Memoria y swap
+
+La Jetson usa memoria **unificada**: CPU y GPU comparten los 8GB. La inferencia de Ollama/llama.cpp corre en la **GPU (CUDA)**, y **la GPU no puede usar swap** — solo lo usan los procesos de CPU.
+
+Implicaciones:
+- **El modelo debe caber en RAM.** El swap **no** permite cargar un modelo más grande en la GPU; si no cabe, falla o cae a CPU (lentísimo) y hace *thrashing*. Regla firme: modelo **3–4B en Q4**.
+- **El swap sí sirve como red de seguridad** contra el OOM killer: evita que Linux mate Postgres/Redis/backend o un `docker build` pesado cuando la RAM se agota. Es un airbag, no un motor.
+
+Configuración recomendada (swap en el NVMe):
+- Swapfile de ~16–32GB en el NVMe (`/etc/fstab` para que persista tras reiniciar).
+- `vm.swappiness=10` (en `/etc/sysctl.conf`) para swapear solo cuando de verdad hace falta.
+- La Jetson ya trae **zram** (swap comprimido en RAM) por JetPack; el swap en disco lo complementa.
 
 ### Capa de despliegue: OpenShip
 
