@@ -1,0 +1,32 @@
+# Entorno / secretos
+.env
+*.env
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / frontend (futuro build)
+node_modules/
+dist/
+.next/
+
+# Datos locales (perfil, memoria en fase MVP)
+backend/data/*
+!backend/data/.gitkeep
+
+# Volúmenes / modelos
+ollama/
+*.gguf
+
+# Editores / OS
+.vscode/
+.idea/
+.DS_Store

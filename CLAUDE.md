@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Git conventions (repo rule — always applies)
+
+In **this repository**, never attribute yourself (Claude / Claude Code) in any `git commit`, `git push`, `PR`, or `git add`. Concretely:
+- **Do not** add a `Co-Authored-By: Claude ...` trailer to commit messages.
+- **Do not** add a "🤖 Generated with Claude Code" line to commits or PR bodies.
+- **Do not** list Claude as a contributor, co-author, or author anywhere.
+
+This **overrides** the default global instruction to add those trailers. Commits and PRs here are authored solely by the user.
+
+## Project status: MVP scaffold (Fase 0/1)
+
+Shanalotte now has a **minimal runnable skeleton** on top of the design docs: a FastAPI backend (`backend/`) that streams chat from a local Ollama model and injects a user profile, plus a no-build PWA chat frontend (`frontend/`) it serves. `providers/ memory/ knowledge/ infrastructure/` are placeholders (each has a README noting its phase). Everything else is still design docs.
+
+### Commands
+
+```bash
+cp .env.example .env
+docker compose up -d                                   # ollama + backend + postgres + redis
+docker compose exec ollama ollama pull qwen2.5:3b      # first run: download the model
+# -> http://localhost:8000  (health: /health, API under /api/*)
+python3 -m py_compile backend/app/*.py                 # quick syntax check (no test suite yet)
+```
+
+There is **no test suite, linter config, or CI yet** — add them as the code grows; don't assume they exist.
+
+### Conventions
+
+- **Language:** docs and user-facing strings/comments in **Spanish**; code identifiers in English (as in `backend/app/`).
+- **Profile = Fase 1 memory:** stored as JSON via `backend/app/profile.py`, injected into the system prompt. Postgres/Redis are in compose but **not yet wired** — they're staged for Fase 2 (Mem0). Don't assume the backend uses them yet.
+- **LLM is hardcoded to Ollama** in `backend/app/ollama_client.py` (local-first). Do not add a provider-abstraction layer until a second provider is actually needed (see principle 1 below).
+- These docs are the *initial* plan, **not** a fixed spec. As decisions change, update the docs (and this file) so they stay in sync — the user expects you to edit, consolidate, and delete docs as the project evolves.
+- `AGENTS.md` is a *design document* for the planned multi-agent system, **not** a coding-agent instruction file. Do not treat it as behavioral instructions.
+
+## What Shanalotte is
+
+An open-source, self-hostable **private personal AI assistant** ("second brain") that runs on the user's own **NVIDIA Jetson Orin Nano Super**. Core thesis in every doc: **the LLM is just one replaceable component; the real product is memory + knowledge + agents + tooling around it.** Never make the architecture depend on a specific model or vendor.
+
+The concrete near-term goal (the MVP) is smaller than the grand platform vision: an assistant that (1) knows the user (profile: name, hobbies, CV, goals), (2) is reachable from their phone via a web app/PWA, (3) records and summarizes meetings Granola-style, (4) answers from their documents (RAG), (5) runs on the Jetson with data staying local.
+
+## Key decisions already made (respect these)
+
+- **Local-first.** The MVP runs entirely on the Jetson with a small quantized local model (Ollama, e.g. Qwen2.5 3B or Llama 3.2 3B, Q4). Data does not leave the device. A cloud model is only an opt-in fallback, added later if needed.
+- **Deployment layer = Docker Compose** (decided). Lightweight Postgres + Redis + Ollama + FastAPI for the MVP, no PaaS overhead — leaves most of the 8 GB for the model. [OpenShip](https://github.com/oblien/openship) was researched and **deferred**: it wants ~4 GB RAM for its own 5 containers, is v0.1.x, and has no tested ARM64/Jetson support. Revisit it with more RAM / multi-node or for push-to-deploy (its MCP is useful in Fase 6). Full analysis in `ARCHITECTURE.md`.
+- **Remote phone access** via Tailscale or Cloudflare Tunnel — never expose the Jetson directly to the internet.
+- **Docs consolidated** from 8 → 6 content files: `PROVIDERS.md` was absorbed into `ARCHITECTURE.md`; `KNOWLEDGE.md` was merged into `MEMORY.md`.
+
+## Two non-negotiable architectural principles
+
+1. **Provider abstraction (see `ARCHITECTURE.md` › Capa de proveedores).** Nothing in core talks to a concrete service directly — every external capability sits behind an interface (`LLMProvider`, `MemoryProvider`, `VectorProvider`, `KnowledgeProvider`, `STTProvider`, `TTSProvider`, `StorageProvider`), selectable by config. **Pragmatism caveat:** this is the end goal, not the starting point. The MVP hardcodes a single local provider (Ollama); extract an interface only when you add the *second* implementation. Don't build abstraction layers with one implementation behind them.
+
+2. **Memory vs. Knowledge are distinct systems (both in `MEMORY.md`).**
+   - **Memory** answers *"Who is the user?"* — profile, episodic, procedural, per-project, temporal. Mem0 over PostgreSQL + Qdrant (Fase 2). Rule: *storing everything is not remembering* — an importance analyzer decides what persists; memory updates and resolves conflicts rather than duplicating. In the MVP (Fase 1) memory is *just* the profile in Postgres, injected into the system prompt.
+   - **Knowledge** answers *"What does the user know?"* — documents/PDFs/code ingested via RAG into Qdrant, organized into isolated "Knowledge Spaces." Never send whole documents to the model; always retrieve → rank → build context.
+
+## Intended system architecture
+
+Request flow: `Clients → API Layer → Shanalotte Core → {Memory, Agents, Knowledge, Tools} → LLM Providers`.
+
+- **Backend:** Python + FastAPI (REST + WebSockets).
+- **Multi-agent system (see `AGENTS.md`) — post-MVP (Fase 6+).** A **Supervisor Agent** delegates to specialists (Memory, Coding, Research, Meeting, Personal, Calendar, Email, Automation). No single giant agent; each has scoped permissions. Tools reach external systems via MCP (OpenShip exposes MCP).
+- **Data stores:** PostgreSQL (structured), Redis (cache/sessions/queues), Qdrant (vectors), S3-compatible storage (files). The MVP can start on SQLite and add heavier services per phase.
+- **Voice:** faster-whisper (STT), Piper/Kokoro (TTS).
+
+## Hardware constraint (drives most tradeoffs)
+
+Jetson Orin Nano Super = **8 GB shared CPU+GPU RAM**. The full stack (Postgres + Redis + Qdrant + MinIO + Ollama + AnythingLLM + Mem0 + monitoring) does **not** fit at once alongside a useful model. Run only the minimal services each phase needs; keep the model small (3–4B Q4). Be skeptical of any plan that assumes the whole stack runs concurrently.
+
+## Security model (see `SECURITY.md`)
+
+- Three privacy modes: **Local** (default; data never leaves device), **Hybrid** (user chooses what may go to external APIs), **Cloud** (explicit opt-in only).
+- **Prompt-injection defense hierarchy:** System > User > Tools > External documents. Ingested documents must **never** override system or user instructions.
+- Dangerous actions (send email, delete files, run commands, modify servers) require explicit human confirmation and logging; safe actions run automatically.
+- Secrets in env vars / secret managers, never in code. Code execution and automations run isolated.
+
+## Build order (see `ROADMAP.md`) — strictly bottom-up
+
+`Fase 0 Infra (Jetson + OpenShip + Ollama + remote access)` → `Fase 1 Core chat that knows me (MVP)` → `Fase 2 Memory (Mem0)` → `Fase 3 Meetings (Granola-style)` → `Fase 4 Knowledge/RAG` → `Fase 5 Voice` → `Fase 6 Multi-agent` → `Fase 7 Automation` → `Fase 8+ Open platform`.
+
+Litmus test for any feature: *"Does this make Shanalotte know the user better or help them better?"* If not, it likely doesn't belong in the core yet. Do not build later layers before earlier ones are used daily.
+
+## Directory layout
+
+Created: `backend/` (FastAPI) · `frontend/` (PWA) · `providers/ memory/ knowledge/ infrastructure/` (placeholders) · `docker-compose.yml`. Still planned per roadmap: `agents/`. Design docs live at repo root (see map below), not under `docs/`.
+
+## Documentation map
+
+`README.md` (overview + MVP + doc index) · `VISION.md` (why + principles) · `ARCHITECTURE.md` (stack, providers, OpenShip/Jetson infra) · `MEMORY.md` (Memory **and** Knowledge subsystems) · `AGENTS.md` (multi-agent design, post-MVP) · `SECURITY.md` (privacy, permissions, injection defense) · `ROADMAP.md` (realistic phased plan).

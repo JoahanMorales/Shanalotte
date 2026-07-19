@@ -1,0 +1,61 @@
+# Shanalotte — infraestructura del MVP (Fase 0/1)
+# Local-first en la Jetson Orin Nano Super. Decisión: Docker Compose (ver ARCHITECTURE.md).
+#
+# Uso:
+#   cp .env.example .env      # y ajusta las contraseñas
+#   docker compose up -d
+#   docker compose exec ollama ollama pull qwen2.5:3b   # baja el modelo la 1a vez
+#   -> abre http://localhost:8000
+
+services:
+  # --- Modelo local ---
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+    # En la JETSON, descomenta para usar la GPU (requiere nvidia-container-toolkit / JetPack):
+    # runtime: nvidia
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=all
+
+  # --- Backend (FastAPI: chat + perfil, sirve también el frontend) ---
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/data        # persiste el perfil (Fase 1)
+      - ./frontend:/app/frontend:ro     # sirve el frontend estático
+    depends_on:
+      - ollama
+
+  # --- PostgreSQL (aún no lo usa el backend; listo para Fase 2: memoria) ---
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-shana}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-shana}
+      - POSTGRES_DB=${POSTGRES_DB:-shanalotte}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  # --- Redis (aún no lo usa el backend; listo para Fase 2: cache/colas) ---
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+volumes:
+  ollama_models:
+  postgres_data:

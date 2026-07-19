@@ -1,0 +1,75 @@
+"""Shanalotte — backend del MVP (Fase 1).
+
+Expone:
+  GET  /health          -> estado del backend y de Ollama
+  GET  /api/profile     -> perfil del usuario
+  PUT  /api/profile     -> actualiza el perfil
+  POST /api/chat        -> chat con Shana (respuesta en streaming)
+  /                     -> frontend estático (PWA)
+"""
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import config, ollama_client, profile
+
+app = FastAPI(title="Shanalotte", version="0.1.0")
+
+# CORS abierto en desarrollo (el frontend puede servirse aparte).
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class Message(BaseModel):
+    role: str
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: list[Message]
+
+
+@app.get("/health")
+async def health() -> dict[str, Any]:
+    return {
+        "status": "ok",
+        "model": config.SHANA_MODEL,
+        "ollama_ready": await ollama_client.is_ready(),
+    }
+
+
+@app.get("/api/profile")
+async def get_profile() -> dict[str, Any]:
+    return profile.load_profile()
+
+
+@app.put("/api/profile")
+async def put_profile(update: dict[str, Any]) -> dict[str, Any]:
+    return profile.save_profile(update)
+
+
+@app.post("/api/chat")
+async def chat(req: ChatRequest) -> StreamingResponse:
+    """Responde en streaming, inyectando el perfil del usuario como system prompt."""
+    system_prompt = profile.build_system_prompt(profile.load_profile())
+    messages = [{"role": "system", "content": system_prompt}]
+    messages += [{"role": m.role, "content": m.content} for m in req.messages]
+
+    async def token_stream():
+        async for token in ollama_client.stream_chat(messages):
+            yield token
+
+    return StreamingResponse(token_stream(), media_type="text/plain; charset=utf-8")
+
+
+# El frontend estático se monta al final para no tapar las rutas /api.
+if config.FRONTEND_DIR.is_dir():
+    app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIR), html=True), name="frontend")

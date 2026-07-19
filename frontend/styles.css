@@ -1,0 +1,132 @@
+:root {
+  --bg: #0f1020;
+  --panel: #1a1b2e;
+  --user: #3b3d66;
+  --shana: #24263f;
+  --text: #e9e9f2;
+  --muted: #9a9ab5;
+  --accent: #8b7cf6;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  padding-top: max(0.8rem, env(safe-area-inset-top));
+  border-bottom: 1px solid #2a2c47;
+}
+
+header h1 { margin: 0; font-size: 1.2rem; letter-spacing: 0.5px; }
+
+header button {
+  background: none; border: none; color: var(--text);
+  font-size: 1.3rem; cursor: pointer;
+}
+
+#profile-panel {
+  background: var(--panel);
+  padding: 1rem;
+  border-bottom: 1px solid #2a2c47;
+  overflow-y: auto;
+  max-height: 60vh;
+}
+
+#profile-panel h2 { margin: 0 0 0.3rem; font-size: 1rem; }
+.hint { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.8rem; }
+
+#profile-panel label {
+  display: block;
+  font-size: 0.8rem;
+  color: var(--muted);
+  margin-bottom: 0.7rem;
+}
+
+#profile-panel input,
+#profile-panel textarea {
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.5rem;
+  background: var(--bg);
+  border: 1px solid #34365a;
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+}
+
+.row { display: flex; align-items: center; gap: 0.8rem; }
+
+#chat {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.msg {
+  max-width: 85%;
+  padding: 0.6rem 0.85rem;
+  border-radius: 14px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+}
+
+.msg.user { background: var(--user); align-self: flex-end; border-bottom-right-radius: 4px; }
+.msg.shana { background: var(--shana); align-self: flex-start; border-bottom-left-radius: 4px; }
+
+#composer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.7rem;
+  padding-bottom: max(0.7rem, env(safe-area-inset-bottom));
+  border-top: 1px solid #2a2c47;
+}
+
+#input {
+  flex: 1;
+  resize: none;
+  padding: 0.6rem 0.8rem;
+  background: var(--panel);
+  border: 1px solid #34365a;
+  border-radius: 12px;
+  color: var(--text);
+  font: inherit;
+  max-height: 30vh;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 12px;
+  font: inherit;
+}
+
+#send {
+  background: var(--accent);
+  color: white;
+  padding: 0 1rem;
+  font-size: 1.1rem;
+}
+
+#profile-save {
+  background: var(--accent);
+  color: white;
+  padding: 0.5rem 1rem;
+}
+
+#profile-status { color: var(--muted); font-size: 0.8rem; }

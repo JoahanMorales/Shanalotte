@@ -1,0 +1,109 @@
+# Roadmap — Shanalotte
+
+## Regla de oro
+
+Construir en **rebanadas verticales que funcionen y se usen**, no capas horizontales perfectas. Cada función debe responder: *"¿Hace que Shana me conozca mejor o me ayude mejor?"* Si no, no pertenece al núcleo todavía.
+
+Orden natural de crecimiento: **Core → Memoria → Reuniones/Conocimiento → Voz → Agentes → Automatización → Plataforma.** No se construye un agente autónomo antes de tener una memoria confiable.
+
+## Realidades que condicionan el plan
+
+- **Hardware:** Jetson Orin Nano Super = **8GB de RAM compartida (CPU+GPU)**. No caben todos los servicios a la vez junto a un modelo útil. Se es selectivo: modelo pequeño cuantizado + los servicios mínimos de cada fase.
+- **Modelo:** decisión **local-first**. Todo corre en la Jetson; los datos no salen. Se acepta calidad limitada a cambio de privacidad. Un proveedor cloud como fallback se añade solo si hace falta y de forma opt-in.
+- **Abstracción:** se hardcodean buenos defaults al inicio; las interfaces de proveedor se extraen cuando se añade la 2ª implementación, no antes.
+
+---
+
+## Fase 0 — Fundación (infraestructura)
+
+**Objetivo:** Jetson lista como servidor y repo estructurado.
+
+- Jetson con JetPack + Docker funcionando.
+- **Capa de despliegue: Docker Compose** (decisión tomada). Ligero y predecible: Postgres + Redis + Ollama + FastAPI, sin el overhead de un PaaS. Deja la mayor parte de los 8GB para el modelo.
+  - **OpenShip aparcado** para más adelante (más RAM/multi-nodo o para el flujo push-to-deploy; su MCP es útil en Fase 6). Análisis en `ARCHITECTURE.md`.
+- **Ollama** con un modelo pequeño cuantizado (Qwen2.5 3B o Llama 3.2 3B, Q4). Probar tokens/seg reales en la Jetson.
+- **Acceso remoto seguro** para el teléfono: Tailscale o Cloudflare Tunnel.
+- Estructura del repo: `backend/ frontend/ providers/ memory/ knowledge/ infrastructure/ docs/`.
+
+**Hecho cuando:** puedes hacer una petición al modelo local desde tu teléfono a través de la Jetson.
+
+## Fase 1 — Core: chat que me conoce (MVP mínimo usable)
+
+**Objetivo:** dejar de ser un chatbot; que Shana te conozca.
+
+- Backend **FastAPI** con endpoint de chat (streaming) contra Ollama.
+- **Web app (PWA)** con chat, buena en móvil, instalable en el teléfono.
+- **Perfil de usuario** simple: nombre, hobbies, CV, metas → guardado en Postgres, inyectado en el system prompt en cada conversación.
+- Persistencia de conversaciones.
+
+**Hecho cuando:** hablas con Shana desde el teléfono y responde teniendo en cuenta quién eres.
+
+## Fase 2 — Memoria real
+
+**Objetivo:** que recuerde lo importante y evolucione.
+
+- Introducir **Mem0** (o memoria propia) + **Qdrant** para memoria semántica.
+- Extracción automática de recuerdos, actualización, resolución de conflictos, recuperación contextual.
+- **Analizador de importancia:** no guardar todo. Ver `MEMORY.md`.
+
+**Hecho cuando:** le cuentas algo hoy y lo recuerda y lo usa la semana siguiente.
+
+## Fase 3 — Reuniones (estilo Granola)
+
+**Objetivo:** grabar y entender reuniones/sesiones.
+
+- Grabar audio desde la PWA (push-to-record).
+- **faster-whisper** local → transcripción.
+- LLM → **resumen + tareas + decisiones**.
+- Guardar el resultado en memoria/conocimiento.
+
+**Hecho cuando:** grabas una reunión y obtienes resumen y tareas automáticamente.
+
+## Fase 4 — Conocimiento (RAG)
+
+**Objetivo:** el cerebro externo; responder con tus documentos.
+
+- Subida de documentos: PDF, Markdown, código.
+- Chunking → embeddings → Qdrant → recuperación → contexto → LLM.
+- **Knowledge Spaces** aislados (Personal, Trabajo, Proyectos…).
+- Motor: propio ligero **o** AnythingLLM (evaluar peso en la Jetson).
+
+**Hecho cuando:** subes un PDF y Shana responde preguntas sobre él sin enviarlo a la nube.
+
+## Fase 5 — Voz
+
+**Objetivo:** conversación hablada desde el teléfono.
+
+- STT ya disponible (Whisper de la Fase 3).
+- Añadir **TTS** (Piper / Kokoro) para respuestas habladas.
+- Modo conversación push-to-talk en la PWA.
+
+**Hecho cuando:** le hablas y te responde con voz.
+
+## Fase 6 — Sistema multiagente
+
+**Objetivo:** que Shana pueda actuar, no solo responder. (Ver `AGENTS.md`.)
+
+- **Supervisor Agent** + especialistas (Memory, Coding, Research, Meeting, Calendar…).
+- Herramientas vía **MCP** (OpenShip ya expone MCP), con allowlist y permisos por agente.
+
+## Fase 7 — Automatización personal
+
+- Ejecutar tareas: crear documentos, organizar calendario, preparar reportes, analizar correos.
+- Siempre con **confirmación humana** para acciones peligrosas, permisos y logs (ver `SECURITY.md`).
+
+## Fase 8+ — Plataforma abierta
+
+- Instalación simple (`git clone` + `openship up` / `docker compose up`).
+- Selección de proveedores por config (aquí sí se paga la deuda de la abstracción).
+- Multiusuario, roles, organizaciones. Marketplace de agentes/providers/herramientas.
+
+---
+
+## Prioridad actual
+
+1. **Fase 0** (Jetson + OpenShip + Ollama + acceso remoto).
+2. **Fase 1** (core chat que me conoce).
+3. Memoria → Reuniones → Conocimiento → Voz.
+
+Todo lo demás es futuro. No adelantar complejidad antes de que lo anterior se use a diario.

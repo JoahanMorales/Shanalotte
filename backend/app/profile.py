@@ -1,0 +1,81 @@
+"""Perfil del usuario — la memoria mínima de la Fase 1.
+
+En el MVP el perfil se guarda como un JSON simple y se inyecta en el system
+prompt en cada conversación. En la Fase 2 esto se migra a Postgres + Mem0
+(ver MEMORY.md y ROADMAP.md).
+"""
+import json
+from typing import Any
+
+from . import config
+
+DEFAULT_PROFILE: dict[str, Any] = {
+    "nombre": "",
+    "profesion": "",
+    "idiomas": [],
+    "hobbies": [],
+    "intereses": [],
+    "cv": "",
+    "metas": [],
+    "preferencias": {},
+}
+
+_PROFILE_PATH = config.DATA_DIR / "profile.json"
+
+
+def load_profile() -> dict[str, Any]:
+    """Carga el perfil desde disco, o devuelve el perfil por defecto."""
+    if _PROFILE_PATH.exists():
+        try:
+            data = json.loads(_PROFILE_PATH.read_text(encoding="utf-8"))
+            return {**DEFAULT_PROFILE, **data}
+        except (json.JSONDecodeError, OSError):
+            return dict(DEFAULT_PROFILE)
+    return dict(DEFAULT_PROFILE)
+
+
+def save_profile(profile: dict[str, Any]) -> dict[str, Any]:
+    """Guarda el perfil (fusionado con el existente) y lo devuelve."""
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    merged = {**load_profile(), **profile}
+    _PROFILE_PATH.write_text(
+        json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    return merged
+
+
+def build_system_prompt(profile: dict[str, Any]) -> str:
+    """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
+    persona = (
+        "Eres Shana (Shanalotte), el asistente personal privado de este usuario. "
+        "Respondes en español, de forma clara, cercana y útil. "
+        "Conoces al usuario y tienes en cuenta su información al responder. "
+        "Si no sabes algo sobre él, lo dices en vez de inventarlo."
+    )
+
+    lines: list[str] = []
+    if profile.get("nombre"):
+        lines.append(f"- Nombre: {profile['nombre']}")
+    if profile.get("profesion"):
+        lines.append(f"- Profesión: {profile['profesion']}")
+    if profile.get("idiomas"):
+        lines.append(f"- Idiomas: {', '.join(profile['idiomas'])}")
+    if profile.get("hobbies"):
+        lines.append(f"- Hobbies: {', '.join(profile['hobbies'])}")
+    if profile.get("intereses"):
+        lines.append(f"- Intereses: {', '.join(profile['intereses'])}")
+    if profile.get("metas"):
+        lines.append(f"- Metas: {', '.join(profile['metas'])}")
+    if profile.get("preferencias"):
+        prefs = ", ".join(f"{k}: {v}" for k, v in profile["preferencias"].items())
+        lines.append(f"- Preferencias: {prefs}")
+    if profile.get("cv"):
+        lines.append(f"- CV / trayectoria: {profile['cv']}")
+
+    if not lines:
+        return persona + (
+            "\n\nTodavía no tienes información sobre el usuario. "
+            "Si es relevante, invítale a completar su perfil."
+        )
+
+    return persona + "\n\nInformación del usuario:\n" + "\n".join(lines)
