@@ -1,42 +1,33 @@
-# Shanalotte — infraestructura del MVP (Fase 0/1)
+# Shanalotte — infraestructura del MVP.
 # Local-first en la Jetson Orin Nano Super. Decisión: Docker Compose (ver ARCHITECTURE.md).
 #
+# NOTA IMPORTANTE: Ollama corre NATIVO en la Jetson (no en Docker), porque así usa
+# bien la GPU (ver RUNBOOK.md). El backend en contenedor lo alcanza vía host-gateway.
+# En la Fase 1 el backend se corre en un venv (RUNBOOK.md); este compose es para el
+# despliegue contenedizado cuando toque.
+#
 # Uso:
-#   cp .env.example .env      # y ajusta las contraseñas
-#   docker compose up -d
-#   docker compose exec ollama ollama pull qwen2.5:3b   # baja el modelo la 1a vez
-#   -> abre http://localhost:8000
+#   cp .env.example .env      # ajusta las contraseñas
+#   docker compose up -d backend postgres redis   # (ollama ya corre nativo)
 
 services:
-  # --- Modelo local ---
-  ollama:
-    image: ollama/ollama:latest
-    restart: unless-stopped
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_models:/root/.ollama
-    # En la JETSON, descomenta para usar la GPU (requiere nvidia-container-toolkit / JetPack):
-    # runtime: nvidia
-    # environment:
-    #   - NVIDIA_VISIBLE_DEVICES=all
-
-  # --- Backend (FastAPI: chat + perfil, sirve también el frontend) ---
+  # --- Backend (FastAPI: chat + perfil, sirve el frontend) ---
   backend:
     build: ./backend
     restart: unless-stopped
     env_file: .env
     environment:
-      - OLLAMA_URL=http://ollama:11434
+      # Alcanza el Ollama NATIVO del host (no un contenedor).
+      - OLLAMA_URL=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8000:8000"
     volumes:
       - ./backend/data:/app/data        # persiste el perfil (Fase 1)
       - ./frontend:/app/frontend:ro     # sirve el frontend estático
-    depends_on:
-      - ollama
 
-  # --- PostgreSQL (aún no lo usa el backend; listo para Fase 2: memoria) ---
+  # --- PostgreSQL (Fase 2: memoria estructurada) ---
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
@@ -49,13 +40,23 @@ services:
     ports:
       - "5432:5432"
 
-  # --- Redis (aún no lo usa el backend; listo para Fase 2: cache/colas) ---
+  # --- Redis (Fase 2: cache/colas) ---
   redis:
     image: redis:7-alpine
     restart: unless-stopped
     ports:
       - "6379:6379"
 
+  # --- Qdrant (Fase 2: memoria vectorial / RAG) ---
+  # OJO 8GB: enciéndelo solo cuando la Fase 2 lo necesite.
+  qdrant:
+    image: qdrant/qdrant:latest
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "6333:6333"
+
 volumes:
-  ollama_models:
   postgres_data:
+  qdrant_data:

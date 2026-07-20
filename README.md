@@ -4,7 +4,7 @@
 
 Shanalotte no es otro chatbot. Es una capa de inteligencia personal que te conoce (tu nombre, tus hobbies, tu CV, tus metas), recuerda lo importante a lo largo del tiempo, procesa tus documentos y reuniones, y te acompaña desde el teléfono o la web — todo corriendo en tu propia **NVIDIA Jetson Orin Nano Super** como servidor.
 
-> Estado del proyecto: **Fase 0/1 en arranque.** Ya hay un esqueleto funcional (chat local con Ollama + perfil que Shana usa para conocerte), más los documentos de diseño. Ver `ROADMAP.md`.
+> Estado del proyecto: **Fase 1 validada.** Shana ya chatea desde una web/PWA usando un modelo local (`qwen2.5:3b` en la GPU de la Jetson) e **inyecta tu perfil** para conocerte. En curso: acceso móvil (Tailscale), auto-arranque (systemd) y Fase 2 (memoria real). Ver `ROADMAP.md` y `RUNBOOK.md`.
 
 ---
 
@@ -34,6 +34,7 @@ Lo grande (sistema multiagente, marketplace, multiusuario) es el *destino*, no e
 | `AGENTS.md` | Diseño del sistema multiagente (objetivo post-MVP). |
 | `SECURITY.md` | Privacidad, permisos, secretos, defensa contra prompt injection. |
 | `ROADMAP.md` | Plan realista por fases, del MVP a la plataforma. |
+| `RUNBOOK.md` | Operación en la Jetson: comandos, modelos y solución de problemas de memoria. |
 | `CLAUDE.md` | Guía para instancias de Claude Code trabajando en el repo. |
 
 ## Stack objetivo (resumen)
@@ -48,16 +49,23 @@ Lo grande (sistema multiagente, marketplace, multiusuario) es el *destino*, no e
 
 ## Cómo correr (MVP)
 
-Requisitos: Docker + Docker Compose (en la Jetson, con JetPack para GPU).
+Ollama corre **nativo** en la Jetson (usa la GPU); el backend en un venv. Detalle y solución
+de problemas de memoria en **`RUNBOOK.md`**.
 
 ```bash
-cp .env.example .env          # ajusta las contraseñas
-docker compose up -d
-docker compose exec ollama ollama pull qwen2.5:3b   # baja el modelo (1a vez)
+# 1) Modelo (una vez): Ollama nativo + modelo pequeño
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull qwen2.5:3b
+
+# 2) Backend
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+SHANA_MODEL=qwen2.5:3b .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 Abre **http://localhost:8000** (o la IP de la Jetson vía Tailscale desde el teléfono).
 Toca 👤 para llenar tu perfil; Shana lo usará en cada respuesta.
+Para que arranque solo: `sudo bash infrastructure/setup-backend-service.sh`.
 
 Estructura del código:
 

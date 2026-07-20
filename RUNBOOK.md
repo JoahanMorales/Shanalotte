@@ -1,0 +1,73 @@
+# Runbook — operación de Shanalotte en la Jetson
+
+Guía práctica para levantar y operar Shana. Complementa `ARCHITECTURE.md` (diseño) con los comandos reales y lo aprendido en la Jetson Orin Nano Super (8GB).
+
+## Arranque rápido (Fase 1)
+
+Ollama corre nativo (servicio systemd, arranca solo). El backend, en un venv:
+
+```bash
+cd ~/Proyectos/Shanalotte/backend
+SHANA_MODEL=qwen2.5:3b .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+# -> http://<ip-jetson>:8000   (chat + perfil, sirve la PWA)
+```
+
+Con el servicio systemd instalado (ver más abajo) basta:
+```bash
+sudo systemctl start shanalotte-backend
+```
+
+## Ollama y modelos
+
+Ollama es **nativo** (no Docker) porque así usa bien la GPU de la Jetson. Comprobar:
+```bash
+ollama ps        # PROCESSOR debe decir "100% GPU"
+ollama list      # modelos descargados
+```
+
+Modelos usados y su realidad en 8GB (memoria unificada CPU+GPU):
+
+| Modelo | Peso | ¿Carga con GUI encendida? |
+|--------|------|---------------------------|
+| `qwen2.5:3b`   | ~1.9GB | Sí, **tras soltar caché** (ver abajo) o headless. Es el objetivo. |
+| `qwen2.5:1.5b` | ~1.0GB | A veces; depende de la fragmentación. Fallback. |
+| `qwen2.5:0.5b` | ~0.5GB | Siempre, pero es tonto: solo para probar la tubería. |
+
+## ⚠️ Problema de memoria (y su solución)
+
+En la Jetson la RAM es **unificada** y se **fragmenta** con el escritorio (GNOME, Chrome, anydesk, Xorg). Síntoma al cargar un modelo:
+
+```
+cudaMalloc failed: out of memory
+alloc_tensor_range: failed to allocate CUDA0 buffer of size ...
+```
+
+Aunque `free -h` muestre GB libres, no hay un **bloque contiguo** suficiente. Soluciones, de menor a mayor impacto:
+
+1. **Soltar la caché** (rápido, no pierdes la sesión gráfica):
+   ```bash
+   sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+   sudo systemctl restart ollama    # opcional: limpia el asignador de Ollama
+   ```
+2. **Cerrar apps pesadas** (Chrome, editores).
+3. **Headless (solución definitiva para un servidor):**
+   ```bash
+   sudo systemctl set-default multi-user.target   # arranca sin escritorio
+   sudo reboot                                    # entra luego por SSH / Tailscale
+   # volver al escritorio: sudo systemctl set-default graphical.target
+   ```
+
+> El **swap NO ayuda** a cargar el modelo: la GPU no usa swap (ver `ARCHITECTURE.md` › *Memoria y swap*). El swap solo evita que se caigan otros procesos por OOM.
+
+## Diagnóstico útil
+
+```bash
+free -h                              # RAM y buff/cache
+nvidia-smi                           # GPU / CUDA
+journalctl -u ollama -n 30 --no-pager   # errores de carga de modelo
+curl -s localhost:8000/health        # estado del backend + ollama_ready
+```
+
+## Acceso desde el teléfono
+
+Ver `infrastructure/` (Tailscale). El backend debe escuchar en `0.0.0.0`.

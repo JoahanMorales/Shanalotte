@@ -38,6 +38,8 @@ Orden natural de crecimiento: **Core → Memoria → Reuniones/Conocimiento → 
 
 **Hecho cuando:** hablas con Shana desde el teléfono y responde teniendo en cuenta quién eres.
 
+> ✅ **Validado (jul 2026):** backend FastAPI con chat en streaming + inyección de perfil, contra `qwen2.5:3b` nativo en la GPU de la Jetson. Shana ya responde usando el perfil ("te llamas Joahan…"). Falta: acceso móvil (Tailscale) y auto-arranque (systemd) — ver `infrastructure/` y `RUNBOOK.md`.
+
 ## Fase 2 — Memoria real
 
 **Objetivo:** que recuerde lo importante y evolucione.
@@ -80,12 +82,22 @@ Orden natural de crecimiento: **Core → Memoria → Reuniones/Conocimiento → 
 
 **Hecho cuando:** le hablas y te responde con voz.
 
-## Fase 6 — Sistema multiagente
+## Fase 6 — Sistema multiagente y herramientas
 
 **Objetivo:** que Shana pueda actuar, no solo responder. (Ver `AGENTS.md`.)
 
 - **Supervisor Agent** + especialistas (Memory, Coding, Research, Meeting, Calendar…).
 - Herramientas vía **MCP** (OpenShip ya expone MCP), con allowlist y permisos por agente.
+
+### Capacidad transversal: búsqueda web (opt-in)
+
+Que Shana investigue en internet como Claude, vía **tool calling** (Ollama `tools` + qwen2.5):
+`pregunta → el modelo llama a buscar_web → backend busca y limpia páginas → responde citando`.
+
+- **Buscador:** SearXNG self-hosted (privado, sin API key) preferido; alternativas API: Tavily/Brave.
+- **Privacidad:** las consultas salen del dispositivo → **modo Híbrido, opt-in** (ver `SECURITY.md`).
+- **Modelo:** research serio necesita mucho contexto; el 3b en 8GB se queda corto → aquí conviene el **fallback a modelo en la nube** (justifica la capa de proveedores).
+- Se puede adelantar una versión ligera (una sola herramienta `buscar_web`) antes del sistema multiagente completo.
 
 ## Fase 7 — Automatización personal
 

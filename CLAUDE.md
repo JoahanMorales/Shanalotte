@@ -11,21 +11,30 @@ In **this repository**, never attribute yourself (Claude / Claude Code) in any `
 
 This **overrides** the default global instruction to add those trailers. Commits and PRs here are authored solely by the user.
 
-## Project status: MVP scaffold (Fase 0/1)
+## Project status: Fase 1 validated
 
-Shanalotte now has a **minimal runnable skeleton** on top of the design docs: a FastAPI backend (`backend/`) that streams chat from a local Ollama model and injects a user profile, plus a no-build PWA chat frontend (`frontend/`) it serves. `providers/ memory/ knowledge/ infrastructure/` are placeholders (each has a README noting its phase). Everything else is still design docs.
+Shanalotte has a **working MVP slice**: a FastAPI backend (`backend/`) that streams chat from a local Ollama model (`qwen2.5:3b` on the Jetson GPU) and injects a user profile, plus a no-build PWA chat frontend (`frontend/`) it serves. Confirmed end-to-end — Shana answers using the profile. `providers/ knowledge/` are placeholders; `memory/` holds the Fase 2 plan (Mem0 + Qdrant); `infrastructure/` has real scripts (swap, systemd service, Tailscale notes). In progress: mobile access (Tailscale), backend auto-start (systemd), Fase 2 (real memory). Web search is planned as an opt-in tool (Ollama tool-calling + self-hosted SearXNG; cloud model fallback for heavy research) — see `ROADMAP.md` › Fase 6.
 
 ### Commands
 
+Ollama runs **natively** on the Jetson (not in Docker) so it uses the GPU. The backend runs from a venv. Full ops + memory troubleshooting in `RUNBOOK.md`.
+
 ```bash
-cp .env.example .env
-docker compose up -d                                   # ollama + backend + postgres + redis
-docker compose exec ollama ollama pull qwen2.5:3b      # first run: download the model
+# Model (once): native Ollama + small model
+curl -fsSL https://ollama.com/install.sh | sh && ollama pull qwen2.5:3b
+ollama ps                                              # PROCESSOR should read "100% GPU"
+
+# Backend (venv)
+cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+SHANA_MODEL=qwen2.5:3b .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 # -> http://localhost:8000  (health: /health, API under /api/*)
+
 python3 -m py_compile backend/app/*.py                 # quick syntax check (no test suite yet)
 ```
 
-There is **no test suite, linter config, or CI yet** — add them as the code grows; don't assume they exist.
+**Jetson memory gotcha (8 GB unified):** loading `qwen2.5:3b` can fail with `cudaMalloc failed: out of memory` even when `free -h` shows GBs free — the unified memory is fragmented by the desktop GUI. Fix: `sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'` (and/or `sudo systemctl restart ollama`), or run headless. Swap does **not** help (GPU can't use it). Fallback models: `qwen2.5:1.5b`, `qwen2.5:0.5b` (tiny, only for pipeline testing). See `RUNBOOK.md`.
+
+The committed `docker-compose.yml` is for later containerized deploy (backend + Postgres + Redis + Qdrant); it reaches the **native** Ollama via `host.docker.internal`. There is **no test suite, linter config, or CI yet** — add them as the code grows; don't assume they exist.
 
 ### Conventions
 
@@ -88,4 +97,4 @@ Created: `backend/` (FastAPI) · `frontend/` (PWA) · `providers/ memory/ knowle
 
 ## Documentation map
 
-`README.md` (overview + MVP + doc index) · `VISION.md` (why + principles) · `ARCHITECTURE.md` (stack, providers, OpenShip/Jetson infra) · `MEMORY.md` (Memory **and** Knowledge subsystems) · `AGENTS.md` (multi-agent design, post-MVP) · `SECURITY.md` (privacy, permissions, injection defense) · `ROADMAP.md` (realistic phased plan).
+`README.md` (overview + MVP + doc index) · `VISION.md` (why + principles) · `ARCHITECTURE.md` (stack, providers, OpenShip/Jetson infra) · `MEMORY.md` (Memory **and** Knowledge subsystems) · `AGENTS.md` (multi-agent design + web-search tool, post-MVP) · `SECURITY.md` (privacy, permissions, injection defense) · `ROADMAP.md` (realistic phased plan) · `RUNBOOK.md` (Jetson ops: commands, models, memory troubleshooting).

@@ -54,6 +54,18 @@ Los agentes usan herramientas a través de un **Tool Router** y de **MCP (Model 
 Agent → MCP Server → GitHub / Calendar / Filesystem / Database
 ```
 
+### Búsqueda web (Research Agent)
+
+Para que Shana investigue en internet como Claude, se le da una herramienta `buscar_web` vía **tool calling** (Ollama soporta `tools`; qwen2.5 hace function-calling):
+
+```
+pregunta → el modelo decide llamar a buscar_web(consulta)
+        → backend busca (SearXNG self-hosted) y limpia las páginas
+        → devuelve fragmentos → el modelo responde citando fuentes
+```
+
+Consideraciones: la búsqueda **saca la consulta del dispositivo** (modo Híbrido, opt-in — ver `SECURITY.md`); y el research serio necesita más contexto del que da el 3b en 8GB, por lo que conviene un **fallback a modelo en la nube**. Se puede adelantar como herramienta suelta antes del sistema multiagente completo. Ver `ROADMAP.md` › Fase 6.
+
 ## Permisos (ver `SECURITY.md`)
 
 Ningún agente tiene acceso ilimitado. Cada uno tiene permisos explícitos.
