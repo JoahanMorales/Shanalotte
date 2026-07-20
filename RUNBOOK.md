@@ -89,3 +89,30 @@ curl -s localhost:8000/health        # estado del backend + ollama_ready
 ## Acceso desde el teléfono
 
 Ver `infrastructure/` (Tailscale). El backend debe escuchar en `0.0.0.0`.
+
+## Búsqueda web
+
+Shana puede buscar en internet con la herramienta `buscar_web` (tool calling de Ollama).
+Está **encendida por defecto**; apagarla la devuelve al modo estrictamente local:
+
+```bash
+SHANA_WEB_SEARCH=0 .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+Probar la búsqueda aislada, sin pasar por el modelo:
+
+```bash
+cd backend && .venv/bin/python -c "
+import asyncio, sys; sys.path.insert(0,'.')
+from app import websearch
+print(asyncio.run(websearch.run('quien gano el mundial 2026')))"
+```
+
+**Si Shana dice que buscó pero da datos viejos:** casi siempre es que la herramienta no
+se está ofreciendo (`SHANA_WEB_SEARCH=0`, o el backend no se reinició tras un cambio).
+El modelo **alucina haber buscado** cuando no tiene tools — no sabe que no las tiene.
+Verifica que el stream incluya la línea `🔎 Buscando: …`: si no aparece, no hubo búsqueda.
+
+**Si no devuelve resultados:** DuckDuckGo responde vacío sin User-Agent de navegador
+(ya va uno en `websearch.py`) y puede limitar por ráfagas de consultas. Reintenta.
+Al ser scraping, un cambio de HTML en DDG rompe el parser — ahí toca migrar a SearXNG.

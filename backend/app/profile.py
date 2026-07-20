@@ -5,6 +5,7 @@ prompt en cada conversación. En la Fase 2 esto se migra a Postgres + Mem0
 (ver MEMORY.md y ROADMAP.md).
 """
 import json
+from datetime import date
 from typing import Any
 
 from . import config
@@ -44,7 +45,7 @@ def save_profile(profile: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def build_system_prompt(profile: dict[str, Any]) -> str:
+def build_system_prompt(profile: dict[str, Any], web_search: bool = False) -> str:
     """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
     persona = (
         "Eres Shana (Shanalotte), el asistente personal privado de este usuario. "
@@ -52,6 +53,27 @@ def build_system_prompt(profile: dict[str, Any]) -> str:
         "Conoces al usuario y tienes en cuenta su información al responder. "
         "Si no sabes algo sobre él, lo dices en vez de inventarlo."
     )
+
+    # Sin esto el modelo no sabe en qué día vive y da por futuros hechos ya ocurridos.
+    hoy = date.today().isoformat()
+    if web_search:
+        persona += (
+            f"\n\nHoy es {hoy}. Tus datos de entrenamiento están desactualizados, así que "
+            "para cualquier hecho reciente o posterior a tu entrenamiento (noticias, "
+            "resultados, precios, versiones) debes usar la herramienta buscar_web en vez "
+            "de responder de memoria. Nunca afirmes haber buscado si no llamaste a la "
+            "herramienta. Al usar sus resultados, resume con tus palabras y cita [1], [2]: "
+            "no copies los fragmentos literalmente ni escribas URLs — la interfaz ya "
+            "muestra las fuentes enlazadas debajo de tu respuesta. Si no devuelve nada "
+            "útil, dilo claramente."
+        )
+    else:
+        persona += (
+            f"\n\nHoy es {hoy}. No tienes acceso a internet y tus datos de entrenamiento "
+            "terminan antes de esta fecha. Si te preguntan por algo posterior o reciente, "
+            "di que no puedes saberlo y no lo inventes. Nunca digas que buscaste algo en "
+            "internet: no tienes forma de hacerlo."
+        )
 
     lines: list[str] = []
     if profile.get("nombre"):

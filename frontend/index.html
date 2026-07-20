@@ -6,37 +6,131 @@
   <meta name="theme-color" content="#0f1020" />
   <title>Shana</title>
   <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header>
-    <h1>Shana</h1>
-    <button id="profile-toggle" title="Perfil">👤</button>
+  <!--
+    Sprite de iconos (trazo, estilo Lucide). Se usan con <use href="#i-…">.
+    Van embebidos en vez de como archivos sueltos para que hereden currentColor
+    y no cuesten peticiones extra — la PWA se abre por Tailscale desde el móvil.
+  -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <g id="i-send"><path d="M12 19V5M5 12l7-7 7 7" /></g>
+      <g id="i-stop"><rect x="6" y="6" width="12" height="12" rx="2" /></g>
+      <g id="i-search"><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></g>
+      <g id="i-copy">
+        <rect x="9" y="9" width="12" height="12" rx="2" />
+        <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+      </g>
+      <g id="i-check"><path d="M20 6L9 17l-5-5" /></g>
+      <g id="i-sliders">
+        <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h10M18 18h2" />
+        <circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="16" cy="18" r="2" />
+      </g>
+      <g id="i-close"><path d="M18 6L6 18M6 6l12 12" /></g>
+      <g id="i-sun">
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+      </g>
+      <g id="i-moon"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></g>
+      <g id="i-external"><path d="M7 17L17 7M9 7h8v8" /></g>
+      <g id="i-plus"><path d="M12 5v14M5 12h14" /></g>
+      <g id="i-alert">
+        <path d="M12 9v4M12 17h.01" />
+        <path d="M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+      </g>
+      <g id="i-chevron-down"><path d="M6 9l6 6 6-6" /></g>
+      <g id="i-arrow"><path d="M5 12h14M13 6l6 6-6 6" /></g>
+      <g id="i-spark"><path d="M12 3l2.1 5.4L19.5 10l-5.4 2.1L12 17.5l-2.1-5.4L4.5 10l5.4-1.6z" /></g>
+    </defs>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark"><svg class="icon" viewBox="0 0 24 24"><use href="#i-spark" /></svg></span>
+      <div class="brand-text">
+        <span class="brand-name">Shana</span>
+        <span class="brand-status" id="status">
+          <span class="dot" id="status-dot"></span><span id="status-text">conectando…</span>
+        </span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button class="icon-btn" id="new-chat" title="Nueva conversación" aria-label="Nueva conversación">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-plus" /></svg>
+      </button>
+      <button class="icon-btn" id="theme-toggle" title="Cambiar tema" aria-label="Cambiar tema">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-moon" id="theme-icon" /></svg>
+      </button>
+      <button class="icon-btn" id="profile-toggle" title="Tu perfil" aria-label="Tu perfil">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-sliders" /></svg>
+      </button>
+    </div>
   </header>
 
-  <!-- Panel de perfil (la memoria mínima de la Fase 1) -->
-  <section id="profile-panel" hidden>
-    <h2>Tu perfil</h2>
-    <p class="hint">Shana usa esto para conocerte. Se guarda localmente en tu servidor.</p>
-    <label>Nombre <input id="p-nombre" type="text" /></label>
-    <label>Profesión <input id="p-profesion" type="text" /></label>
-    <label>Hobbies (separados por coma) <input id="p-hobbies" type="text" /></label>
-    <label>Intereses (separados por coma) <input id="p-intereses" type="text" /></label>
-    <label>Metas (separadas por coma) <input id="p-metas" type="text" /></label>
-    <label>CV / trayectoria <textarea id="p-cv" rows="4"></textarea></label>
-    <div class="row">
-      <button id="profile-save">Guardar</button>
-      <span id="profile-status"></span>
+  <main class="chat" id="chat">
+    <div class="empty" id="empty">
+      <h2>Buenas, Joahan.</h2>
+      <p>Todo lo que escribas aquí se queda en tu Jetson.</p>
+      <div class="suggestions" id="suggestions">
+        <button class="suggestion" data-prompt="¿Qué sabes de mí?">
+          <span>¿Qué sabes de mí?</span>
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-arrow" /></svg>
+        </button>
+        <button class="suggestion" data-prompt="Busca las novedades del Jetson Orin Nano de este mes">
+          <span>Novedades del Jetson Orin</span>
+          <em>busca en la web</em>
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-arrow" /></svg>
+        </button>
+        <button class="suggestion" data-prompt="Explícame cómo funciona un PID para control de motores, con un ejemplo en Python">
+          <span>Cómo funciona un PID</span>
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-arrow" /></svg>
+        </button>
+      </div>
     </div>
-  </section>
+  </main>
 
-  <main id="chat"></main>
+  <button class="scroll-down" id="scroll-down" hidden aria-label="Ir al final">
+    <svg class="icon" viewBox="0 0 24 24"><use href="#i-chevron-down" /></svg>
+  </button>
 
-  <form id="composer">
-    <textarea id="input" rows="1" placeholder="Escríbele a Shana…" autocomplete="off"></textarea>
-    <button id="send" type="submit">➤</button>
+  <form class="composer" id="composer">
+    <div class="composer-box">
+      <textarea id="input" rows="1" placeholder="Escríbele a Shana…"
+                autocomplete="off" enterkeyhint="send"></textarea>
+      <button class="send-btn" id="send" type="submit" aria-label="Enviar">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-send" /></svg>
+      </button>
+      <button class="send-btn stop" id="stop" type="button" hidden aria-label="Detener">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-stop" /></svg>
+      </button>
+    </div>
   </form>
 
-  <script src="app.js"></script>
+  <dialog class="sheet" id="profile-panel">
+    <form method="dialog" class="sheet-head">
+      <h2>Tu perfil</h2>
+      <button class="icon-btn" value="cerrar" aria-label="Cerrar">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-close" /></svg>
+      </button>
+    </form>
+    <p class="hint">Shana usa esto para conocerte. Se guarda en tu servidor, no sale de ahí.</p>
+    <div class="sheet-body">
+      <label>Nombre <input id="p-nombre" type="text" /></label>
+      <label>Profesión <input id="p-profesion" type="text" /></label>
+      <label>Hobbies <input id="p-hobbies" type="text" placeholder="separados por coma" /></label>
+      <label>Intereses <input id="p-intereses" type="text" placeholder="separados por coma" /></label>
+      <label>Metas <input id="p-metas" type="text" placeholder="separadas por coma" /></label>
+      <label>CV / trayectoria <textarea id="p-cv" rows="4"></textarea></label>
+    </div>
+    <div class="sheet-foot">
+      <span id="profile-status"></span>
+      <button class="btn-primary" id="profile-save" type="button">Guardar</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
 </body>
 </html>

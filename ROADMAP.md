@@ -89,15 +89,17 @@ Orden natural de crecimiento: **Core → Memoria → Reuniones/Conocimiento → 
 - **Supervisor Agent** + especialistas (Memory, Coding, Research, Meeting, Calendar…).
 - Herramientas vía **MCP** (OpenShip ya expone MCP), con allowlist y permisos por agente.
 
-### Capacidad transversal: búsqueda web (opt-in)
+### Capacidad transversal: búsqueda web — versión ligera ✅ hecha
 
-Que Shana investigue en internet como Claude, vía **tool calling** (Ollama `tools` + qwen2.5):
-`pregunta → el modelo llama a buscar_web → backend busca y limpia páginas → responde citando`.
+Se adelantó la versión ligera (una sola herramienta, sin sistema multiagente):
+`pregunta → el modelo llama a buscar_web → backend busca → responde citando fuentes`.
 
-- **Buscador:** SearXNG self-hosted (privado, sin API key) preferido; alternativas API: Tavily/Brave.
-- **Privacidad:** las consultas salen del dispositivo → **modo Híbrido, opt-in** (ver `SECURITY.md`).
-- **Modelo:** research serio necesita mucho contexto; el 3b en 8GB se queda corto → aquí conviene el **fallback a modelo en la nube** (justifica la capa de proveedores).
-- Se puede adelantar una versión ligera (una sola herramienta `buscar_web`) antes del sistema multiagente completo.
+- **Implementación:** `backend/app/websearch.py` + `tools` en `ollama_client.py`. Validado: qwen2.5:3b llama la herramienta cuando toca y no busca para preguntas de perfil o conocimiento general.
+- **Buscador:** endpoint *lite* de DuckDuckGo vía `httpx` + parser de la stdlib. Sin API key, sin contenedor, sin dependencias nuevas. Se filtran los resultados patrocinados (si no, el modelo cita anuncios como si fueran información).
+- **Sólo snippets, nunca páginas completas:** con 4096 tokens de contexto en un 3b, descargar páginas enteras ahoga al modelo. Éste es el límite real de la versión ligera.
+- **Privacidad:** las consultas salen del dispositivo → **modo Híbrido** (ver `SECURITY.md`). Se apaga con `SHANA_WEB_SEARCH=0`, que devuelve a Shana al modo estrictamente local (admite lo que no sabe en vez de inventar).
+
+**Pendiente para research serio:** SearXNG self-hosted (aislamiento total; basta reimplementar `websearch.search()`) y **fallback a modelo en la nube** — leer varias páginas completas necesita mucho más contexto del que da el 3b en 8 GB. Eso es lo que justifica la capa de proveedores.
 
 ## Fase 7 — Automatización personal
 

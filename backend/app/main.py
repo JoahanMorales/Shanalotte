@@ -8,8 +8,10 @@ Expone:
   /                     -> frontend estático (PWA)
 """
 import asyncio
+import json
 from typing import Any
 
+import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
@@ -65,16 +67,39 @@ async def put_profile(update: dict[str, Any]) -> dict[str, Any]:
 
 @app.post("/api/chat")
 async def chat(req: ChatRequest) -> StreamingResponse:
-    """Responde en streaming, inyectando el perfil del usuario como system prompt."""
-    system_prompt = profile.build_system_prompt(profile.load_profile())
+    """Responde en streaming, inyectando el perfil del usuario como system prompt.
+
+    El cuerpo es **NDJSON**: un evento JSON por línea (ver ollama_client.stream_chat).
+    Además de los eventos del modelo, aquí se añaden `error` y `done`.
+    """
+    system_prompt = profile.build_system_prompt(
+        profile.load_profile(), web_search=config.WEB_SEARCH
+    )
     messages = [{"role": "system", "content": system_prompt}]
     messages += [{"role": m.role, "content": m.content} for m in req.messages]
 
-    async def token_stream():
-        async for token in ollama_client.stream_chat(messages):
-            yield token
+    async def event_stream():
+        def encode(event: dict) -> str:
+            return json.dumps(event, ensure_ascii=False) + "\n"
 
-    return StreamingResponse(token_stream(), media_type="text/plain; charset=utf-8")
+        try:
+            async for event in ollama_client.stream_chat(
+                messages, allow_tools=config.WEB_SEARCH
+            ):
+                yield encode(event)
+        except httpx.HTTPError as exc:
+            # El error viaja como evento para que la interfaz lo pinte como aviso
+            # y no como si fuera texto dicho por Shana.
+            yield encode({
+                "type": "error",
+                "message": f"No se pudo hablar con el modelo ({type(exc).__name__}). "
+                           "Revisa que Ollama esté levantado.",
+            })
+        yield encode({"type": "done"})
+
+    return StreamingResponse(
+        event_stream(), media_type="application/x-ndjson; charset=utf-8"
+    )
 
 
 # El frontend estático se monta al final para no tapar las rutas /api.
