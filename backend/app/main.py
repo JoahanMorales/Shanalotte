@@ -139,12 +139,15 @@ async def chat(req: ChatRequest) -> StreamingResponse:
             return json.dumps(event, ensure_ascii=False) + "\n"
 
         respuesta = []
+        uso_recordatorio = False
         try:
             async for event in ollama_client.stream_chat(
                 messages, herramientas=herramientas, user_id=config.MEMORY_USER_ID
             ):
                 if event.get("type") == "token":
                     respuesta.append(event["text"])
+                elif event.get("tool") == "crear_recordatorio":
+                    uso_recordatorio = True
                 yield encode(event)
 
             # Ya se los ha dicho: no se repiten en el siguiente turno.
@@ -152,8 +155,13 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
             # Extraer recuerdos cuesta llamadas extra al LLM y compite por la
             # GPU: se lanza en segundo plano, ya con la respuesta entregada.
+            # Los turnos que programan un recordatorio NO se memorizan: el
+            # recordatorio ya vive en SQLite, que es la fuente de verdad.
+            # Guardarlo además como recuerdo difuso lo duplicaba, le corrompía la
+            # hora, y hacía que al pedir uno nuevo el modelo respondiera que ya
+            # estaba puesto y no llamara a la herramienta.
             texto = "".join(respuesta).strip()
-            if config.MEMORY and ultimo_usuario and texto:
+            if config.MEMORY and ultimo_usuario and texto and not uso_recordatorio:
                 asyncio.create_task(
                     memory.remember(
                         config.MEMORY_USER_ID,

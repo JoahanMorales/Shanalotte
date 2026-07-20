@@ -46,6 +46,9 @@ Reglas adicionales obligatorias:
   varias cosas distintas, cada una es una entrada.
 - Si un hecho ya está en la lista de recuerdos existentes, NO lo vuelvas a
   añadir ni lo reformules; solo añade lo que sea información nueva.
+- NUNCA guardes recordatorios, citas ni cosas programadas ("ha programado un
+  recordatorio para...", "tiene que hacer X el viernes"). Eso lo gestiona otro
+  sistema. Guarda solo hechos duraderos sobre la persona.
 """
 
 

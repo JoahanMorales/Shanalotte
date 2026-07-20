@@ -28,6 +28,13 @@ _VAPID_PATH = config.DATA_DIR / "vapid.json"
 _claves: dict | None = None
 
 
+def _pem_a_raw(pem: str) -> str:
+    """PEM -> escalar privado de 32 bytes en base64url, que es lo que quiere pywebpush."""
+    clave = serialization.load_pem_private_key(pem.encode(), password=None)
+    crudo = clave.private_numbers().private_value.to_bytes(32, "big")
+    return base64.urlsafe_b64encode(crudo).rstrip(b"=").decode()
+
+
 def claves() -> dict:
     """Devuelve las claves VAPID, generándolas la primera vez.
 
@@ -40,6 +47,15 @@ def claves() -> dict:
 
     if _VAPID_PATH.exists():
         _claves = json.loads(_VAPID_PATH.read_text(encoding="utf-8"))
+        # pywebpush no admite PEM: hace base64-decode del texto y espera la
+        # clave cruda de 32 bytes (o DER). Con PEM falla con "ASN.1 parsing
+        # error". Se deriva de la PEM existente en vez de generar claves
+        # nuevas, porque cambiar la pública invalidaría las suscripciones ya
+        # registradas en los dispositivos.
+        if "privada_raw" not in _claves:
+            _claves["privada_raw"] = _pem_a_raw(_claves["privada_pem"])
+            _VAPID_PATH.write_text(json.dumps(_claves, indent=2), encoding="utf-8")
+            log.info("Clave VAPID convertida a formato crudo (suscripciones intactas)")
         return _claves
 
     from py_vapid import Vapid01
@@ -57,6 +73,7 @@ def claves() -> dict:
     _claves = {
         "publica": base64.urlsafe_b64encode(publica).rstrip(b"=").decode(),
         "privada_pem": privada.decode(),
+        "privada_raw": _pem_a_raw(privada.decode()),
     }
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     _VAPID_PATH.write_text(json.dumps(_claves, indent=2), encoding="utf-8")
@@ -88,6 +105,12 @@ def hay_suscripciones() -> bool:
         return cx.execute("SELECT 1 FROM suscripciones LIMIT 1").fetchone() is not None
 
 
+def _contacto() -> str:
+    """Claim `sub` de VAPID, siempre como URI (Apple lo valida y si no, 403)."""
+    c = config.PUSH_CONTACTO.strip()
+    return c if ("://" in c or c.startswith("mailto:")) else f"mailto:{c}"
+
+
 def _enviar_sincrono(sub: dict, carga: dict) -> tuple[bool, str]:
     from pywebpush import WebPushException, webpush
 
@@ -96,10 +119,8 @@ def _enviar_sincrono(sub: dict, carga: dict) -> tuple[bool, str]:
         webpush(
             subscription_info=sub,
             data=json.dumps(carga, ensure_ascii=False),
-            vapid_private_key=k["privada_pem"],
-            # `sub` debe ser un contacto del servidor; algunos servicios push
-            # rechazan la petición si falta o no es mailto:/https:.
-            vapid_claims={"sub": f"mailto:{config.PUSH_CONTACTO}"},
+            vapid_private_key=k["privada_raw"],
+            vapid_claims={"sub": _contacto()},
             ttl=86400,
         )
         return True, "ok"

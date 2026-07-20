@@ -34,9 +34,12 @@ MEMORY_USER_ID: str = os.getenv("SHANA_USER_ID", "joahan")
 
 RECORDATORIOS: bool = os.getenv("SHANA_RECORDATORIOS", "1").lower() not in ("0", "false", "no")
 
-# Contacto que se manda en el claim VAPID. Algunos servicios push rechazan el
-# envío si falta; no se usa para nada más.
-PUSH_CONTACTO: str = os.getenv("SHANA_PUSH_CONTACTO", "shana@localhost")
+# Contacto del claim `sub` de VAPID. Apple valida el formato y devuelve
+# 403 BadJwtToken si el dominio no es real: `mailto:shana@localhost` se
+# rechazaba. Acepta un mailto: o un https:// completo; si se pone algo sin
+# esquema se asume mailto:. No hace falta que sea una dirección tuya real —
+# el servicio push solo comprueba que sea un URI válido.
+PUSH_CONTACTO: str = os.getenv("SHANA_PUSH_CONTACTO", "mailto:shana@example.com")
 
 # Búsqueda web (herramienta `buscar_web`). Buscar saca la consulta del dispositivo
 # — es modo Híbrido, no Local (ver SECURITY.md). Poner SHANA_WEB_SEARCH=0 para

@@ -73,9 +73,9 @@ def crear(user_id: str, texto: str, cuando: str) -> dict:
         return {
             "ok": False,
             "mensaje": (
-                f"No se entiende cuándo es «{cuando}». Pregúntale al usuario el "
-                "día y la hora con naturalidad (por ejemplo 'el viernes a las 6 "
-                "de la tarde'). No le pidas formatos técnicos ni fechas ISO."
+                f"No se ha podido interpretar «{cuando}» como una fecha, así que "
+                "el recordatorio no se guardó. Hace falta que el usuario diga el "
+                "día y la hora."
             ),
         }
 
@@ -116,10 +116,10 @@ def crear(user_id: str, texto: str, cuando: str) -> dict:
                 "cuando_local": _local(vence).isoformat(),
                 "cuando_legible": legible(vence),
                 "duplicado": True,
-                "mensaje": (
-                    f"Ese recordatorio ya estaba puesto para el {legible(vence)}. "
-                    "Díselo al usuario, no lo dupliques."
-                ),
+                # Solo el hecho: los modelos pequeños repiten en voz alta
+                # cualquier instrucción que venga en el resultado de la
+                # herramienta. Las instrucciones van en el system prompt.
+                "mensaje": f"Ese recordatorio ya estaba puesto para el {legible(vence)}.",
             }
 
     with db.conectar() as cx:
@@ -136,10 +136,7 @@ def crear(user_id: str, texto: str, cuando: str) -> dict:
         "id": rid,
         "cuando_local": local.isoformat(),
         "cuando_legible": legible(vence),
-        "mensaje": (
-            f"Recordatorio guardado para el {legible(vence)}. "
-            "Confírmale al usuario esa fecha y hora exactas para que pueda corregirte."
-        ),
+        "mensaje": f"Recordatorio guardado para el {legible(vence)}.",
     }
 
 
