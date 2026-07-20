@@ -45,7 +45,9 @@ def save_profile(profile: dict[str, Any]) -> dict[str, Any]:
     return merged
 
 
-def build_system_prompt(profile: dict[str, Any], web_search: bool = False) -> str:
+def build_system_prompt(
+    profile: dict[str, Any], web_search: bool = False, recordatorios: bool = False
+) -> str:
     """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
     persona = (
         "Eres Shana (Shanalotte), el asistente personal privado de este usuario. "
@@ -73,6 +75,17 @@ def build_system_prompt(profile: dict[str, Any], web_search: bool = False) -> st
             "terminan antes de esta fecha. Si te preguntan por algo posterior o reciente, "
             "di que no puedes saberlo y no lo inventes. Nunca digas que buscaste algo en "
             "internet: no tienes forma de hacerlo."
+        )
+
+    if recordatorios:
+        persona += (
+            "\n\nPuedes programar recordatorios con la herramienta crear_recordatorio, "
+            "y le sonarán al usuario en su teléfono. Nunca digas que lo has apuntado, "
+            "guardado o añadido a su agenda si no has llamado a la herramienta: sin "
+            "ella no queda nada registrado. Pásale el «cuándo» tal como lo dijo el "
+            "usuario ('el viernes a las 6'): no calcules tú la fecha, la resuelve el "
+            "servidor. Después repítele el día y la hora que te confirme la "
+            "herramienta, para que pueda corregirte si no era eso."
         )
 
     lines: list[str] = []

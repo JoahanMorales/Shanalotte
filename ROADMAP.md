@@ -58,6 +58,26 @@ inventar datos al recuperarlos (caso real en `memory/README.md`). Es límite del
 modelo, no de configuración → refuerza la necesidad del **fallback a modelo en la
 nube** para tareas de extracción.
 
+### Capacidad transversal: recordatorios ✅ hecha (adelantada de Fase 7)
+
+Shana programa recordatorios y avisa por **Web Push autohospedado** (claves VAPID
+en la Jetson, sin Telegram ni ningún tercero). Segunda herramienta de tool
+calling, reusando la fontanería de `buscar_web`.
+
+- **Almacén:** SQLite (`backend/app/db.py`). Un recordatorio se consulta por
+  "¿cuál vence antes de ahora?", que es una consulta exacta — Qdrant responde
+  "parecido a", que es la pregunta equivocada.
+- **Planificador dentro del backend**, no cron: ya es un servicio permanente y
+  un proceso aparte sería otra ruta de fallo.
+- **Fechas resueltas en el servidor** (`fechas.py`, 17 casos en verde). El 3b
+  daba el día de la semana equivocado, y un recordatorio mal puesto se guarda
+  sin protestar y suena cuando no toca.
+- **Red de seguridad:** si el push no llega, el recordatorio vencido se le
+  inyecta a Shana en la siguiente conversación.
+
+Límites del 3b (se salta la herramienta, o la llama de más) y su mitigación, en
+`RUNBOOK.md`.
+
 ## Fase 3 — Reuniones (estilo Granola)
 
 **Objetivo:** grabar y entender reuniones/sesiones.

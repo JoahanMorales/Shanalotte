@@ -162,3 +162,54 @@ inconsistentes entre sí, que era la pista.
 
 Para usar docker sin cerrar sesión tras `usermod -aG docker $USER`:
 `sg docker -c "docker ps"`.
+
+## Recordatorios y notificaciones push
+
+Shana programa recordatorios con la herramienta `crear_recordatorio` y avisa por
+Web Push, autohospedado (claves VAPID generadas en la Jetson, sin terceros).
+
+```bash
+curl -s localhost:8000/api/recordatorios          # pendientes
+sqlite3 backend/data/shana.db 'SELECT * FROM recordatorios'   # todos
+```
+
+Se apaga con `SHANA_RECORDATORIOS=0`. El planificador vive dentro del backend
+(revisa cada 30s), no hay cron: el backend ya es un servicio permanente y un
+proceso aparte sería otra ruta de fallo.
+
+### Requisito: HTTPS
+
+La Push API **solo existe en contexto seguro**. Por Tailscale hay que entrar por
+`https://<nodo>.ts.net`, no por `http://100.x.x.x:8000`, o `PushManager` ni
+aparece en el navegador.
+
+```bash
+sudo tailscale serve --bg --https=443 http://localhost:8000   # activar
+tailscale serve status                                        # comprobar
+```
+
+**En iPhone**: hay que añadir la PWA a la pantalla de inicio y abrirla desde ahí.
+En una pestaña de Safari las notificaciones push no funcionan, es política de
+Apple. Requiere iOS 16.4+.
+
+Las claves VAPID viven en `backend/data/vapid.json` (ignorado por git).
+**Borrarlas invalida todas las suscripciones** y hay que volver a activar las
+notificaciones en cada dispositivo.
+
+### Si un recordatorio no suena
+
+1. `journalctl -u shanalotte-backend | grep shana.` — los logs de la app salen a
+   INFO y dicen si disparó y cuántas entregas push hubo.
+2. `0 entregas push` = no hay suscripciones: nadie ha pulsado la campana, o se
+   activó desde `http://` en vez de `https://`.
+3. Aunque el push falle, el recordatorio vencido se le inyecta a Shana en la
+   siguiente conversación como red de seguridad.
+
+### Límites conocidos (son del modelo de 3b)
+
+- **Se salta la herramienta**: 1 de cada 3 veces llamaba sin el campo `cuando`.
+  Mitigado interpretando el mensaje original del usuario.
+- **Llama de más**: llegó a crear un recordatorio en un turno de "hola, ¿qué
+  tal?". Mitigado con deduplicación (mismo texto y menos de 1h de diferencia).
+- **No calcula fechas**: pidió `2026-07-29` para "el viernes" (era miércoles).
+  Por eso las fechas las resuelve `backend/app/fechas.py`, no el modelo.

@@ -30,6 +30,14 @@ EMBED_DIMS: int = int(os.getenv("SHANA_EMBED_DIMS", "768"))
 # haya varios, esto sale de la sesión.
 MEMORY_USER_ID: str = os.getenv("SHANA_USER_ID", "joahan")
 
+# --- Recordatorios y notificaciones push ---
+
+RECORDATORIOS: bool = os.getenv("SHANA_RECORDATORIOS", "1").lower() not in ("0", "false", "no")
+
+# Contacto que se manda en el claim VAPID. Algunos servicios push rechazan el
+# envío si falta; no se usa para nada más.
+PUSH_CONTACTO: str = os.getenv("SHANA_PUSH_CONTACTO", "shana@localhost")
+
 # Búsqueda web (herramienta `buscar_web`). Buscar saca la consulta del dispositivo
 # — es modo Híbrido, no Local (ver SECURITY.md). Poner SHANA_WEB_SEARCH=0 para
 # volver al modo estrictamente local, donde Shana admite lo que no sabe.

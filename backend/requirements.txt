@@ -8,3 +8,6 @@ qdrant-client==1.18.0
 # Obligatoria y explícita: el embedder de Mem0 llama a input() si falta, lo que
 # dentro de FastAPI cuelga el proceso esperando stdin para siempre.
 ollama==0.6.2
+
+# Notificaciones push (Web Push + VAPID)
+pywebpush==2.3.0

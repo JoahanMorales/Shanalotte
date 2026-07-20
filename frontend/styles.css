@@ -330,6 +330,13 @@ body {
   white-space: nowrap;
 }
 .tool-chip.running .icon { animation: pulse 1.3s ease-in-out infinite; }
+/* Un recordatorio programado se marca en verde para que se distinga de una
+   búsqueda de un vistazo; si no cuajó, en rojo. */
+.tool-chip.ok .icon { color: var(--ok); }
+.tool-chip.fail .icon { color: var(--danger); }
+.tool-chip.fail .label { color: var(--danger); }
+
+.icon-btn.on { color: var(--violet); }
 
 .sources {
   display: flex; flex-wrap: wrap; gap: 0.3rem;

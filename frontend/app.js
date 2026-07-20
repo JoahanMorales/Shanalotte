@@ -120,19 +120,37 @@ function addShanaMessage() {
     get text() {
       return text;
     },
-    toolStart(query) {
+    toolStart(tool, detalle) {
       typing.remove();
       const chip = document.createElement("div");
       chip.className = "tool-chip running";
-      chip.innerHTML = `${icon("search")}<span class="label">buscando</span><span class="q"></span>`;
-      chip.querySelector(".q").textContent = query;
+      chip.dataset.tool = tool;
+      const esRecordatorio = tool === "crear_recordatorio";
+      chip.innerHTML =
+        `${icon(esRecordatorio ? "bell" : "search")}` +
+        `<span class="label">${esRecordatorio ? "programando" : "buscando"}</span>` +
+        `<span class="q"></span>`;
+      chip.querySelector(".q").textContent = detalle || "";
       tools.append(chip);
       scrollToBottom();
     },
-    toolDone(list) {
+    toolDone(event) {
       const chip = tools.querySelector(".tool-chip.running");
-      if (chip) chip.classList.remove("running");
-      addSources(sources, list);
+      if (chip) {
+        chip.classList.remove("running");
+        if (event.tool === "crear_recordatorio") {
+          chip.classList.add(event.ok ? "ok" : "fail");
+          const q = chip.querySelector(".q");
+          // Se muestra la fecha que entendió el modelo: es lo que hay que poder
+          // corregir de un vistazo, porque calcula fechas mal.
+          if (event.ok && event.cuando) {
+            q.textContent = `${event.detalle} — ${fechaLegible(event.cuando)}`;
+          } else if (!event.ok) {
+            chip.querySelector(".label").textContent = "no se programó";
+          }
+        }
+      }
+      addSources(sources, event.sources);
       scrollToBottom();
     },
     append(chunk) {
@@ -279,10 +297,10 @@ async function sendMessage(text) {
         }
 
         if (event.type === "token") msg.append(event.text);
-        else if (event.type === "tool_start") msg.toolStart(event.query);
+        else if (event.type === "tool_start") msg.toolStart(event.tool, event.detalle);
         else if (event.type === "tool_result") {
           sources.push(...(event.sources || []));
-          msg.toolDone(event.sources);
+          msg.toolDone(event);
         } else if (event.type === "error") msg.error(event.message);
       }
     }
@@ -374,6 +392,101 @@ function restore() {
     history = [];
   }
 }
+
+// ---------- Notificaciones push ----------
+
+function fechaLegible(iso) {
+  try {
+    return new Date(iso).toLocaleString("es", {
+      weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+// La clave pública VAPID viaja en base64url y PushManager la quiere en bytes.
+function claveABytes(base64url) {
+  const relleno = "=".repeat((4 - (base64url.length % 4)) % 4);
+  const b64 = (base64url + relleno).replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64);
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
+
+const btnNotif = $("notif-toggle");
+
+function estadoNotificaciones() {
+  // La Push API sólo existe en contexto seguro (HTTPS o localhost). Por
+  // Tailscale hay que entrar por https://<nodo>.ts.net, no por http://100.x.
+  if (!("Notification" in window) || !("PushManager" in window)) {
+    return window.isSecureContext ? "no-soportado" : "sin-https";
+  }
+  return Notification.permission; // "granted" | "denied" | "default"
+}
+
+function pintarBotonNotif() {
+  const estado = estadoNotificaciones();
+  const activo = estado === "granted";
+  btnNotif.innerHTML = icon(activo ? "bell" : "bell-off");
+  btnNotif.classList.toggle("on", activo);
+  btnNotif.title = {
+    granted: "Notificaciones activadas",
+    denied: "Notificaciones bloqueadas en los ajustes del navegador",
+    default: "Activar notificaciones",
+    "sin-https": "Requiere HTTPS: entra por la dirección .ts.net",
+    "no-soportado": "Este navegador no soporta notificaciones push",
+  }[estado];
+}
+
+async function activarNotificaciones() {
+  const estado = estadoNotificaciones();
+
+  if (estado === "sin-https") {
+    addNotice(
+      "Las notificaciones necesitan HTTPS. Entra por la dirección https://…ts.net " +
+      "en vez de la IP, y vuelve a instalar la app desde ahí."
+    );
+    return;
+  }
+  if (estado === "no-soportado") {
+    addNotice(
+      "Este navegador no soporta notificaciones push. En iPhone tienes que añadir " +
+      "la app a la pantalla de inicio y abrirla desde ahí: en una pestaña de Safari no funcionan."
+    );
+    return;
+  }
+  if (estado === "denied") {
+    addNotice(
+      "Bloqueaste las notificaciones. Hay que reactivarlas en los ajustes del " +
+      "navegador o del sistema; desde aquí no se puede volver a preguntar."
+    );
+    return;
+  }
+
+  try {
+    // El permiso debe pedirse dentro de un gesto del usuario (este clic).
+    const permiso = await Notification.requestPermission();
+    pintarBotonNotif();
+    if (permiso !== "granted") return;
+
+    const reg = await navigator.serviceWorker.ready;
+    const { clave } = await (await fetch("/api/push/clave")).json();
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true, // obligatorio: no se permite push silencioso
+      applicationServerKey: claveABytes(clave),
+    });
+    await fetch("/api/push/suscribir", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sub.toJSON()),
+    });
+    addNotice("Notificaciones activadas. Shana ya puede avisarte de tus recordatorios.");
+  } catch (err) {
+    addNotice("No se pudieron activar las notificaciones: " + err.message);
+  }
+}
+
+btnNotif.addEventListener("click", activarNotificaciones);
 
 // ---------- Tema ----------
 
@@ -500,6 +613,7 @@ async function personalizeGreeting() {
 restore();
 personalizeGreeting();
 autosize();
+pintarBotonNotif();
 checkHealth(); // se reprograma sola según el resultado
 
 if ("serviceWorker" in navigator) {

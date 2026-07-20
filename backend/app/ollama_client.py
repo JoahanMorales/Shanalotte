@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from . import config, websearch
+from . import config, reminders, websearch
 
 # Herramienta que se le ofrece al modelo. Ollama pasa `tools` al modelo y qwen2.5
 # decide solo si la llama. Ver ROADMAP.md › Fase 6 y websearch.py.
@@ -74,22 +74,99 @@ async def _stream_round(
                 break
 
 
-def _tool_query(call: dict) -> str:
-    """Saca la consulta de una llamada a herramienta, tolerando formatos raros."""
+CREAR_RECORDATORIO = {
+    "type": "function",
+    "function": {
+        "name": "crear_recordatorio",
+        "description": (
+            "Programa un recordatorio que le sonará al usuario en su teléfono a "
+            "una hora concreta. Úsala cuando pida que le recuerdes algo o que le "
+            "avises de algo. No confirmes que lo has guardado sin llamar a esta "
+            "herramienta: sin ella no existe ningún recordatorio."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "texto": {
+                    "type": "string",
+                    "description": "Qué recordarle, en segunda persona (ej. 'Comprar croquetas para Kuma').",
+                },
+                "cuando": {
+                    "type": "string",
+                    "description": (
+                        "Cuándo, copiado tal cual de lo que dijo el usuario: "
+                        "'el viernes a las 6 de la tarde', 'mañana a las 9', "
+                        "'en 2 horas'. NO calcules la fecha ni la conviertas a "
+                        "otro formato: el servidor la interpreta."
+                    ),
+                },
+            },
+            "required": ["texto", "cuando"],
+        },
+    },
+}
+
+# Nombre -> definición. `stream_chat` recibe qué nombres están habilitados.
+HERRAMIENTAS = {
+    "buscar_web": BUSCAR_WEB,
+    "crear_recordatorio": CREAR_RECORDATORIO,
+}
+
+
+def _tool_args(call: dict) -> dict:
+    """Saca los argumentos de una llamada, tolerando formatos raros."""
     args = call.get("function", {}).get("arguments", {})
     if isinstance(args, str):
         # Algunos modelos devuelven los argumentos como JSON en texto.
         try:
             args = json.loads(args)
         except json.JSONDecodeError:
-            return args.strip()
-    if isinstance(args, dict):
-        return str(args.get("consulta") or args.get("query") or "").strip()
-    return ""
+            return {}
+    return args if isinstance(args, dict) else {}
+
+
+async def _ejecutar(
+    nombre: str, args: dict, user_id: str, mensaje_usuario: str = ""
+) -> tuple[dict, dict]:
+    """Ejecuta una herramienta. Devuelve (evento_inicio, evento_resultado).
+
+    El evento de resultado lleva `contenido`, que es lo que se le devuelve al
+    modelo, y el resto de campos son para pintar la interfaz.
+    """
+    if nombre == "buscar_web":
+        consulta = str(args.get("consulta") or args.get("query") or "").strip()
+        if not consulta:
+            return ({"type": "tool_start", "tool": nombre, "detalle": ""},
+                    {"type": "tool_result", "tool": nombre, "sources": [],
+                     "contenido": "Se llamó buscar_web sin consulta. Pide aclaración."})
+        texto, fuentes = await websearch.run(consulta)
+        return ({"type": "tool_start", "tool": nombre, "detalle": consulta},
+                {"type": "tool_result", "tool": nombre, "sources": fuentes,
+                 "contenido": texto})
+
+    if nombre == "crear_recordatorio":
+        texto = str(args.get("texto") or "").strip()
+        cuando = str(args.get("cuando") or "").strip()
+        # El 3b a veces llama a la herramienta pero se deja el «cuándo» vacío
+        # (1 de cada 3 veces, medido). Antes de rendirse, se intenta sacar la
+        # fecha del mensaje original del usuario, que es donde estaba.
+        if not cuando and mensaje_usuario:
+            cuando = mensaje_usuario
+        res = reminders.crear(user_id, texto or mensaje_usuario, cuando)
+        return ({"type": "tool_start", "tool": nombre, "detalle": texto},
+                {"type": "tool_result", "tool": nombre, "ok": res["ok"],
+                 "cuando": res.get("cuando_local"), "detalle": texto,
+                 "contenido": res["mensaje"]})
+
+    return ({"type": "tool_start", "tool": nombre, "detalle": ""},
+            {"type": "tool_result", "tool": nombre,
+             "contenido": f"La herramienta {nombre} no existe."})
 
 
 async def stream_chat(
-    messages: list[dict], allow_tools: bool = False
+    messages: list[dict],
+    herramientas: list[str] | None = None,
+    user_id: str = "",
 ) -> AsyncIterator[dict]:
     """Envía mensajes a Ollama y emite **eventos tipados** de la respuesta.
 
@@ -107,12 +184,16 @@ async def stream_chat(
     en cuanto el modelo escribiera algo parecido al marcador.
     """
     conversation = list(messages)
+    disponibles = [HERRAMIENTAS[n] for n in (herramientas or []) if n in HERRAMIENTAS]
+    ultimo_usuario = next(
+        (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
+    )
 
     async with httpx.AsyncClient(timeout=None) as client:
         for round_number in range(MAX_TOOL_ROUNDS + 1):
             # En la última vuelta se retiran las herramientas: así se garantiza que
-            # el modelo produzca una respuesta en vez de pedir otra búsqueda.
-            tools = [BUSCAR_WEB] if allow_tools and round_number < MAX_TOOL_ROUNDS else None
+            # el modelo produzca una respuesta en vez de pedir otra llamada.
+            tools = disponibles if disponibles and round_number < MAX_TOOL_ROUNDS else None
 
             pending: list[dict] = []
             async for kind, item in _stream_round(client, conversation, tools):
@@ -126,20 +207,15 @@ async def stream_chat(
 
             conversation.append({"role": "assistant", "content": "", "tool_calls": pending})
             for call in pending:
-                query = _tool_query(call)
-                if not query:
-                    conversation.append({
-                        "role": "tool",
-                        "name": "buscar_web",
-                        "content": "La herramienta se llamó sin consulta. Pídele al usuario que aclare.",
-                    })
-                    continue
-
-                yield {"type": "tool_start", "query": query}
-                result, sources = await websearch.run(query)
-                yield {"type": "tool_result", "sources": sources}
+                nombre = call.get("function", {}).get("name", "")
+                inicio, resultado = await _ejecutar(
+                    nombre, _tool_args(call), user_id, ultimo_usuario
+                )
+                yield inicio
+                contenido = resultado.pop("contenido", "")
+                yield resultado
                 conversation.append(
-                    {"role": "tool", "name": "buscar_web", "content": result}
+                    {"role": "tool", "name": nombre, "content": contenido}
                 )
 
 
