@@ -48,12 +48,23 @@ cd backend && .venv/bin/python bench_modelos.py qwen2.5:3b --repeticiones 3 --de
 | `llama3.2:3b` | 57% | 3.1s | Descartado: 12/12 en los casos con herramienta, pero llama a `buscar_web` en **9 de 9** en los que no tocaba — hasta con «Hola, ¿qué tal estás?». |
 | `qwen3:4b` | — | 43s | Descartado: es un modelo razonador. 724 tokens de «pensamiento» para decir «hola»; `think=False` y `/no_think` no lo desactivan en Ollama. |
 | `gemma3:4b` | — | — | Descartado: `{"error":"gemma3:4b does not support tools"}`. Sin tool-calling no puede buscar ni crear recordatorios. |
-| `qwen2.5:7b` | — | — | **No cabe.** Pide un buffer CUDA contiguo de 4.37GB y falla con 5.9GB «disponibles» (fragmentación). Ver abajo. |
+| `qwen2.5:7b` | — | — | **No cabe.** Pide un buffer CUDA de 4.37GB y falla con 5.9GB libres. |
+| `mistral:7b` | — | — | **No cabe.** Igual: 4.30GB, OOM con 5.9GB libres y 258Mi de caché. |
 
-Los 7B no son viables con el escritorio encendido: el problema no es el total de RAM
-sino el **bloque contiguo**, y soltar la caché no basta (probado: 275Mi de caché,
-5.9Gi libres, y aun así OOM). `OLLAMA_KV_CACHE_TYPE=q8_0` tampoco ayuda aquí — encoge
-la caché KV, no los **pesos**, que son lo que no entra. La única vía sería headless.
+Los 7B no son viables con el escritorio encendido, y no por poco. Ambos fallan con
+la caché recién soltada (258Mi) y 5.9GB libres pidiendo ~4.3GB. Los pesos son solo
+una parte: encima van la caché KV, el grafo de cómputo y el contexto de CUDA
+(~600MB), y todo eso compite con los ~1.3GB que ya ocupan escritorio y servicios
+sobre un total de 7.4GB. `OLLAMA_KV_CACHE_TYPE=q8_0` no rescata esto: encoge la
+caché KV, no los **pesos**, que son lo que no entra.
+
+Bajar a q3 sí cabría, pero no se ha probado a propósito: la cuantización agresiva
+degrada primero la salida estructurada (JSON de tool-calling), que es justo lo que
+medimos. Un 7B en q3 que se equivoque al llamar herramientas es peor que el 3B en q4.
+
+La única vía real para un 7B es **headless** (abajo), que libera el ~1.5GB del
+escritorio y da un arranque sin fragmentar. Coste: se pierde el escritorio remoto
+(RustDesk); se administra por SSH sobre Tailscale.
 
 Conclusión práctica: **la mejora no está en el modelo local, está en el prompt**.
 Recortar las descripciones de las herramientas subió el acierto del 80% al 94% sin
