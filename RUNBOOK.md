@@ -44,7 +44,10 @@ cd backend && .venv/bin/python bench_modelos.py qwen2.5:3b --repeticiones 3 --de
 
 | Modelo | Acierto | Latencia | Veredicto |
 |--------|---------|----------|-----------|
-| **`qwen2.5:3b`** | **94%** | 2.4s | **En uso.** Mejor relación acierto/tamaño que todo lo probado. |
+| **`qwen2.5:3b`** | **93%** | 2.4s | **En uso.** Único que acierta *y* convive con el embedder. |
+| `qwen3.5:4b` | **100%** | 6.1s | **El mejor, pero no cabe con la memoria.** Ver abajo. |
+| `granite4.1:3b` | 86% | 2.5s | Cabe y no es razonador, pero se salta la herramienta en «recuérdame mandarle mensaje a Víctor». |
+| `qwen3.5:2b` | 64% | 4.2s | El 2B no hereda nada del 4B: se salta la herramienta y busca en internet para «¿cómo me llamo?». |
 | `llama3.2:3b` | 57% | 3.1s | Descartado: 12/12 en los casos con herramienta, pero llama a `buscar_web` en **9 de 9** en los que no tocaba — hasta con «Hola, ¿qué tal estás?». |
 | `qwen3:4b` | — | 43s | Descartado: es un modelo razonador. 724 tokens de «pensamiento» para decir «hola»; `think=False` y `/no_think` no lo desactivan en Ollama. |
 | `gemma3:4b` | — | — | Descartado: `{"error":"gemma3:4b does not support tools"}`. Sin tool-calling no puede buscar ni crear recordatorios. |
@@ -65,6 +68,33 @@ medimos. Un 7B en q3 que se equivoque al llamar herramientas es peor que el 3B e
 La única vía real para un 7B es **headless** (abajo), que libera el ~1.5GB del
 escritorio y da un arranque sin fragmentar. Coste: se pierde el escritorio remoto
 (RustDesk); se administra por SSH sobre Tailscale.
+
+### El límite real no es el acierto: es convivir con el embedder
+
+`qwen3.5:4b` **es mejor modelo**: 42/42, y arregla justo los fallos que sufrimos en
+producción (devolvía `'in 10 minutes'` en inglés, `'unos minutos'`, `'el minuto
+siguiente'` — «cuandos» que `fechas.py` no puede leer). Con `"think": false` mantiene
+el 100% y baja de 18.3s a 6.1s. En `qwen3:4b` desactivar el pensamiento no funcionaba;
+en `qwen3.5` sí.
+
+Y aun así **no se adopta**, por algo que no sale en ningún benchmark:
+
+```bash
+# qwen3.5:4b cargado (2.9GB), se pide un embedding... y Ollama lo DESALOJA
+curl -s -X POST localhost:11434/api/embed -d '{"model":"nomic-embed-text","input":"x"}'
+ollama ps    # solo queda nomic-embed-text; el modelo de chat ya no está
+```
+
+`qwen2.5:3b` (2.1GB) + `nomic-embed-text` (323MB) conviven sin problema; con 2.9GB
+Ollama decide que no caben y expulsa el de chat, **pese a `keep_alive: -1`**. Como la
+extracción de memoria corre en segundo plano después de *cada* respuesta, el 4B se
+estaría recargando continuamente — y recargar es justo la operación que revienta por
+OOM en esta máquina.
+
+Conclusión: el techo de la Jetson no está en el acierto del modelo, está en **cuánto
+deja libre para el resto del sistema**. Si algún día se pasa a headless, `qwen3.5:4b`
+es el candidato inmediato: ahí sí cabría junto al embedder, y el 100% se traduciría en
+recordatorios que dejan de fallar por fechas ilegibles.
 
 Conclusión práctica: **la mejora no está en el modelo local, está en el prompt**.
 Recortar las descripciones de las herramientas subió el acierto del 80% al 94% sin

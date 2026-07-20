@@ -54,7 +54,9 @@ def construir_tools(cuales: str, descripciones: str) -> list[dict]:
     return tools
 
 
-async def una_vuelta(modelo: str, mensaje: str, tools: list[dict], sistema: str) -> dict:
+async def una_vuelta(
+    modelo: str, mensaje: str, tools: list[dict], sistema: str, pensar: bool | None = None
+) -> dict:
     """Una llamada cruda a Ollama. No ejecuta la herramienta, solo mira si la pide."""
     import httpx
 
@@ -69,6 +71,11 @@ async def una_vuelta(modelo: str, mensaje: str, tools: list[dict], sistema: str)
     }
     if tools:
         payload["tools"] = tools
+    # Los modelos razonadores (qwen3.5, gemma4) gastan cientos de tokens antes de
+    # contestar. Aquí interesa medir las dos caras: aciertan más pensando, pero
+    # 18s de espera por «hola» no sirven para un chat.
+    if pensar is not None:
+        payload["think"] = pensar
 
     t0 = time.monotonic()
     async with httpx.AsyncClient(timeout=180) as c:
@@ -111,7 +118,10 @@ async def main() -> None:
     ap.add_argument("--repeticiones", type=int, default=3)
     ap.add_argument("--herramientas", choices=["ambas", "una", "ninguna"], default="ambas")
     ap.add_argument("--descripciones", choices=["largas", "cortas"], default="largas")
+    ap.add_argument("--pensar", choices=["si", "no"], default=None,
+                    help="Fuerza el modo razonamiento (solo modelos que lo soportan).")
     args = ap.parse_args()
+    pensar = {"si": True, "no": False}.get(args.pensar)
 
     sistema = profile.build_system_prompt(
         profile.load_profile(), web_search=True, recordatorios=True
@@ -119,7 +129,8 @@ async def main() -> None:
     todas = construir_tools(args.herramientas, args.descripciones)
 
     print(f"modelo={args.modelo}  repeticiones={args.repeticiones}  "
-          f"herramientas={args.herramientas}  descripciones={args.descripciones}")
+          f"herramientas={args.herramientas}  descripciones={args.descripciones}  "
+          f"pensar={args.pensar or 'por defecto'}")
     print("=" * 78)
 
     total_ok = total = 0
@@ -137,7 +148,7 @@ async def main() -> None:
         aciertos = 0
         detalles = []
         for _ in range(args.repeticiones):
-            r = await una_vuelta(args.modelo, mensaje, tools, sistema)
+            r = await una_vuelta(args.modelo, mensaje, tools, sistema, pensar)
             segundos.append(r["segundos"])
             tokens.append(r["tokens"])
 
