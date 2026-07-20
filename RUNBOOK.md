@@ -59,6 +59,24 @@ Aunque `free -h` muestre GB libres, no hay un **bloque contiguo** suficiente. So
 
 > El **swap NO ayuda** a cargar el modelo: la GPU no usa swap (ver `ARCHITECTURE.md` › *Memoria y swap*). El swap solo evita que se caigan otros procesos por OOM.
 
+### Modelo siempre cargado (evita recargas que fallan)
+
+El backend pide el modelo con `keep_alive: -1` y hace una **precarga** al arrancar, para que el
+modelo quede fijado en la GPU y no se descargue por inactividad (recargarlo suele fallar por OOM).
+
+Si ves un OOM en un buffer **pequeño** (ej. `kv cache`, ~100-150MB) en vez de en los pesos (~1.9GB),
+es que intentos fallidos previos **fragmentaron la memoria de la GPU**. Solución:
+```bash
+sudo systemctl restart ollama    # libera lo que dejaron los intentos fallidos
+sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'
+```
+
+### Conclusión práctica
+
+Con el **escritorio encendido** (GNOME + Chrome + anydesk) en 8GB, cargar un 3B es una lucha
+constante contra la fragmentación. **La solución real es correr headless** (abajo): arranque limpio,
+~6GB para el modelo, y el 3B carga siempre sin trucos. Se administra por SSH sobre Tailscale.
+
 ## Diagnóstico útil
 
 ```bash

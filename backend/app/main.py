@@ -7,6 +7,7 @@ Expone:
   POST /api/chat        -> chat con Shana (respuesta en streaming)
   /                     -> frontend estático (PWA)
 """
+import asyncio
 from typing import Any
 
 from fastapi import FastAPI
@@ -35,6 +36,12 @@ class Message(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[Message]
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    # Precarga el modelo en segundo plano (no bloquea el arranque del servidor).
+    asyncio.create_task(ollama_client.warmup())
 
 
 @app.get("/health")

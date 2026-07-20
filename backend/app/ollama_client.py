@@ -12,7 +12,15 @@ async def stream_chat(messages: list[dict]) -> AsyncIterator[str]:
 
     `messages` es una lista de {"role": "system"|"user"|"assistant", "content": str}.
     """
-    payload = {"model": config.SHANA_MODEL, "messages": messages, "stream": True}
+    # keep_alive=-1: el modelo queda cargado en la GPU indefinidamente. En la Jetson
+    # (8GB, memoria fragmentada) recargar un modelo grande falla por OOM, así que evitamos
+    # que se descargue. Ver RUNBOOK.md.
+    payload = {
+        "model": config.SHANA_MODEL,
+        "messages": messages,
+        "stream": True,
+        "keep_alive": -1,
+    }
 
     async with httpx.AsyncClient(timeout=None) as client:
         async with client.stream(
@@ -31,6 +39,23 @@ async def stream_chat(messages: list[dict]) -> AsyncIterator[str]:
                     yield token
                 if chunk.get("done"):
                     break
+
+
+async def warmup() -> None:
+    """Precarga el modelo en la GPU y lo fija (keep_alive=-1). Best-effort."""
+    try:
+        async with httpx.AsyncClient(timeout=180) as client:
+            await client.post(
+                f"{config.OLLAMA_URL}/api/generate",
+                json={
+                    "model": config.SHANA_MODEL,
+                    "prompt": "ok",
+                    "stream": False,
+                    "keep_alive": -1,
+                },
+            )
+    except httpx.HTTPError:
+        pass
 
 
 async def is_ready() -> bool:
