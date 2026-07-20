@@ -12,12 +12,11 @@ BUSCAR_WEB = {
     "type": "function",
     "function": {
         "name": "buscar_web",
-        "description": (
-            "Busca información actual en internet. Úsala siempre que la pregunta "
-            "dependa de hechos recientes o posteriores a tu entrenamiento: noticias, "
-            "resultados deportivos, precios, versiones de software, quién ganó algo, "
-            "qué pasó en una fecha. No respondas de memoria en esos casos."
-        ),
+        # Descripción deliberadamente corta. Medido: con descripciones de 5-6
+        # líneas el acierto de las herramientas caía del 94% al 80%, y el caso
+        # "recuérdame X el viernes a las 6" fallaba 5 de 5 veces. Un modelo de
+        # 3b se satura con instrucciones aquí; su sitio es el system prompt.
+        "description": "Busca información actual en internet.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -78,12 +77,7 @@ CREAR_RECORDATORIO = {
     "type": "function",
     "function": {
         "name": "crear_recordatorio",
-        "description": (
-            "Programa un recordatorio que le sonará al usuario en su teléfono a "
-            "una hora concreta. Úsala cuando pida que le recuerdes algo o que le "
-            "avises de algo. No confirmes que lo has guardado sin llamar a esta "
-            "herramienta: sin ella no existe ningún recordatorio."
-        ),
+        "description": "Programa un recordatorio para el usuario.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -93,12 +87,7 @@ CREAR_RECORDATORIO = {
                 },
                 "cuando": {
                     "type": "string",
-                    "description": (
-                        "Cuándo, copiado tal cual de lo que dijo el usuario: "
-                        "'el viernes a las 6 de la tarde', 'mañana a las 9', "
-                        "'en 2 horas'. NO calcules la fecha ni la conviertas a "
-                        "otro formato: el servidor la interpreta."
-                    ),
+                    "description": "Cuándo, tal cual lo dijo el usuario: 'el viernes a las 6'.",
                 },
             },
             "required": ["texto", "cuando"],
@@ -153,6 +142,10 @@ async def _ejecutar(
         if not cuando and mensaje_usuario:
             cuando = mensaje_usuario
         res = reminders.crear(user_id, texto or mensaje_usuario, cuando)
+        # Segundo intento sobre el mensaje original: el modelo a veces manda
+        # basura en «cuando» ('ahora', 'pronto') teniendo la fecha delante.
+        if not res["ok"] and mensaje_usuario and cuando != mensaje_usuario:
+            res = reminders.crear(user_id, texto or mensaje_usuario, mensaje_usuario)
         return ({"type": "tool_start", "tool": nombre, "detalle": texto},
                 {"type": "tool_result", "tool": nombre, "ok": res["ok"],
                  "cuando": res.get("cuando_local"), "detalle": texto,

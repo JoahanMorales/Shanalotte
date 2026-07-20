@@ -104,8 +104,10 @@ def parsear(texto: str, ahora: datetime | None = None) -> datetime | None:
     except ValueError:
         pass
 
-    # 2) Relativo: "en 2 horas", "en media hora", "dentro de 3 dias"
-    m = re.search(r"(?:en|dentro\s+de)\s+([\w]+)\s*(minutos?|min|horas?|dias?|semanas?)", t)
+    # 2) Relativo: "en 2 horas", "dentro de 3 dias" y también "10 minutos" a
+    # secas — el modelo manda a menudo la cantidad sin la preposición, y
+    # rechazarlo hacía fallar recordatorios que estaban bien pedidos.
+    m = re.search(r"(?:(?:en|dentro\s+de)\s+)?\b([\w]+)\s*(minutos?|min|horas?|dias?|semanas?)\b", t)
     if m:
         n = _cantidad(m.group(1))
         unidad = UNIDADES.get(m.group(2))

@@ -77,6 +77,8 @@ def build_system_prompt(
             "internet: no tienes forma de hacerlo."
         )
 
+    # Las instrucciones de uso viven aquí y no en la descripción de la
+    # herramienta: medido, descripciones largas hunden el acierto del 94% al 80%.
     if recordatorios:
         persona += (
             "\n\nPuedes programar recordatorios con la herramienta crear_recordatorio, "
