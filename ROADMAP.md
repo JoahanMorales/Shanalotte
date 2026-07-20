@@ -40,15 +40,23 @@ Orden natural de crecimiento: **Core → Memoria → Reuniones/Conocimiento → 
 
 > ✅ **Validado (jul 2026):** backend FastAPI con chat en streaming + inyección de perfil, contra `qwen2.5:3b` nativo en la GPU de la Jetson. Shana ya responde usando el perfil ("te llamas Joahan…"). Falta: acceso móvil (Tailscale) y auto-arranque (systemd) — ver `infrastructure/` y `RUNBOOK.md`.
 
-## Fase 2 — Memoria real
+## Fase 2 — Memoria real ✅ funcionando
 
 **Objetivo:** que recuerde lo importante y evolucione.
 
-- Introducir **Mem0** (o memoria propia) + **Qdrant** para memoria semántica.
-- Extracción automática de recuerdos, actualización, resolución de conflictos, recuperación contextual.
-- **Analizador de importancia:** no guardar todo. Ver `MEMORY.md`.
+- **Mem0 + Qdrant** en `backend/app/memory.py`, con embeddings locales
+  (`nomic-embed-text`, 768 dims) y extracción con el mismo qwen2.5:3b.
+- Extracción en segundo plano tras responder, para no competir por la GPU.
+- **Analizador de importancia:** funciona — la charla trivial no genera recuerdos.
+- Degrada sola si Qdrant no está. Detalles y gotchas en `memory/README.md`.
 
-**Hecho cuando:** le cuentas algo hoy y lo recuerda y lo usa la semana siguiente.
+**Validado:** se le cuenta algo en una conversación y lo recupera en otra distinta
+con el historial vacío.
+
+**Pendiente de la fase:** el 3b mezcla atributos entre hechos al extraer y llega a
+inventar datos al recuperarlos (caso real en `memory/README.md`). Es límite del
+modelo, no de configuración → refuerza la necesidad del **fallback a modelo en la
+nube** para tareas de extracción.
 
 ## Fase 3 — Reuniones (estilo Granola)
 

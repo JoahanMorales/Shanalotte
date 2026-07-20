@@ -5,7 +5,22 @@ Sistema de memoria (perfil, episódica, procedimental, proyectos, temporal). Ver
 ## Estado
 
 - **Fase 1 (hecho):** la memoria es solo el **perfil**, en `backend/app/profile.py` (JSON), inyectado en el system prompt. Validado — Shana ya usa el perfil.
-- **Fase 2 (empezando):** memoria real con Mem0 + Qdrant, más allá del perfil estático.
+- **Fase 2 (funcionando):** memoria real en `backend/app/memory.py` (Mem0 + Qdrant + embeddings locales). Validado end-to-end: se le cuenta algo en una conversación y lo recuerda en otra distinta con el historial vacío.
+
+## Cómo quedó (decisiones reales, no planeadas)
+
+- **Embeddings:** `nomic-embed-text` vía Ollama, **768 dimensiones** (medido contra la API, no asumido). Mem0 pone 512 por defecto y con ese valor Qdrant crea la colección con el tamaño equivocado. Si cambias de modelo, cambia `SHANA_EMBED_DIMS` **y borra la colección**: la dimensión se fija al crearla.
+- **Telemetría de Mem0 desactivada.** Viene activada por defecto y manda versión de cliente, Python, SO y procesador a PostHog. No manda recuerdos, pero contradice el modo Local (`SECURITY.md`). Se apaga con `MEM0_TELEMETRY` **antes** del import, porque Mem0 lo decide al importar.
+- **La librería `ollama` es obligatoria.** El embedder de Mem0 llama a `input()` si falta, lo que dentro de FastAPI cuelga el proceso esperando stdin para siempre.
+- **Extracción en segundo plano**, después de responder. Hace llamadas extra al LLM y competiría por la GPU con el chat.
+- **Reglas de extracción propias** (`EXTRACTION_RULES`): en español, solo hechos del usuario, sin duplicar. Sin ellas Mem0 extrae en inglés y el modelo empieza a mezclar idiomas al responder.
+- **Degrada sola:** si Qdrant no responde, la memoria se desactiva y el chat sigue. Es una mejora, no un requisito.
+
+### Límite conocido: el 3b extrae mal
+
+qwen2.5:3b **mezcla atributos entre hechos**. Ejemplo real: de "mi perro es un husky, y aprendo bajo desde marzo" sacó *"El usuario tiene un perro husky **desde marzo**"*, y al recuperarlo Shana afirmó que el perro *"fue adoptado en marzo"* — un dato inventado que nunca se dijo.
+
+No es un fallo de configuración: es la capacidad del modelo. Las reglas del prompt lo redujeron (antes también duplicaba y escribía en spanglish) pero no lo eliminan. **Es el argumento más fuerte para el fallback a modelo en la nube** (ver `ARCHITECTURE.md` › capa de proveedores): la extracción de memoria es una tarea puntual y de bajo volumen, ideal para delegarla a un modelo grande sin comprometer el modo local del chat.
 
 ## Plan de la Fase 2
 

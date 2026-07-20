@@ -11,6 +11,25 @@ SHANA_MODEL: str = os.getenv("SHANA_MODEL", "qwen2.5:3b")
 # Dónde se guarda el perfil del usuario (Fase 1 de memoria).
 DATA_DIR: Path = Path(os.getenv("SHANA_DATA_DIR", "./data"))
 
+# --- Memoria (Fase 2): Mem0 + Qdrant + embeddings locales ---
+
+# Se apaga con SHANA_MEMORY=0. Si Qdrant no responde, la memoria se desactiva
+# sola y el chat sigue funcionando (ver memory.py).
+MEMORY: bool = os.getenv("SHANA_MEMORY", "1").lower() not in ("0", "false", "no")
+
+QDRANT_URL: str = os.getenv("QDRANT_URL", "http://localhost:6333")
+
+EMBED_MODEL: str = os.getenv("SHANA_EMBED_MODEL", "nomic-embed-text")
+
+# 768 para nomic-embed-text, medido contra Ollama. Si cambias de modelo de
+# embeddings tienes que cambiar esto Y borrar la colección de Qdrant: la
+# dimensión se fija al crearla.
+EMBED_DIMS: int = int(os.getenv("SHANA_EMBED_DIMS", "768"))
+
+# Identificador del dueño de los recuerdos. Hoy hay un solo usuario; cuando
+# haya varios, esto sale de la sesión.
+MEMORY_USER_ID: str = os.getenv("SHANA_USER_ID", "joahan")
+
 # Búsqueda web (herramienta `buscar_web`). Buscar saca la consulta del dispositivo
 # — es modo Híbrido, no Local (ver SECURITY.md). Poner SHANA_WEB_SEARCH=0 para
 # volver al modo estrictamente local, donde Shana admite lo que no sabe.

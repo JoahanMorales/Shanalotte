@@ -116,3 +116,49 @@ Verifica que el stream incluya la línea `🔎 Buscando: …`: si no aparece, no
 **Si no devuelve resultados:** DuckDuckGo responde vacío sin User-Agent de navegador
 (ya va uno en `websearch.py`) y puede limitar por ráfagas de consultas. Reintenta.
 Al ser scraping, un cambio de HTML en DDG rompe el parser — ahí toca migrar a SearXNG.
+
+## Memoria (Fase 2): Qdrant + Mem0
+
+```bash
+sg docker -c "docker compose up -d qdrant"     # levantar (~120 MB de RAM)
+curl -s localhost:6333/collections             # ver colecciones
+# ver los recuerdos guardados
+curl -s -X POST localhost:6333/collections/shana_memoria/points/scroll \
+  -H 'Content-Type: application/json' -d '{"limit":50,"with_payload":true}'
+```
+
+Apagar la memoria: `SHANA_MEMORY=0`. Si Qdrant no responde, se desactiva sola y el
+chat sigue funcionando (verás `Memoria desactivada` en el log del backend).
+
+**Empezar de cero** (borra todos los recuerdos, no el perfil):
+
+```bash
+curl -s -X DELETE localhost:6333/collections/shana_memoria
+```
+
+**Los dos modelos no caben a la vez en la GPU.** `qwen2.5:3b` (2.2 GB) y
+`nomic-embed-text` (323 MB) se desalojan mutuamente, así que cada turno con
+memoria paga alguna recarga. Si ves lentitud o `cudaMalloc failed`, es esto.
+
+## ⚠️ Docker no arranca en la Jetson (iptables)
+
+Síntoma: `dockerd` muere con
+`iptables v1.8.7 (nf_tables): Couldn't load match 'addrtype'`.
+
+Causa: `iptables` apuntaba al backend **nft**, y este kernel L4T **no trae
+`nft_compat`**, que es lo que permite a nft usar extensiones clásicas como
+`addrtype`. Cargar módulos del kernel NO lo arregla: `xt_addrtype` ya está y aun
+así falla. Hay que cambiar de backend.
+
+```bash
+sudo update-alternatives --set iptables /usr/sbin/iptables-legacy
+sudo systemctl reset-failed docker.socket docker.service   # systemd bloquea tras varios fallos
+sudo systemctl start docker
+```
+
+Es persistente entre reinicios. Comprobar con `readlink -f /usr/sbin/iptables`
+(debe decir `xtables-legacy-multi`). `ip6tables` ya venía en legacy — estaban
+inconsistentes entre sí, que era la pista.
+
+Para usar docker sin cerrar sesión tras `usermod -aG docker $USER`:
+`sg docker -c "docker ps"`.

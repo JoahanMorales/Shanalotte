@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, ollama_client, profile
+from . import config, memory, ollama_client, profile
 
 app = FastAPI(title="Shanalotte", version="0.1.0")
 
@@ -75,18 +75,46 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     system_prompt = profile.build_system_prompt(
         profile.load_profile(), web_search=config.WEB_SEARCH
     )
-    messages = [{"role": "system", "content": system_prompt}]
-    messages += [{"role": m.role, "content": m.content} for m in req.messages]
+
+    # Memoria (Fase 2): se recupera lo relevante para *este* mensaje y se añade
+    # al system prompt. El perfil es lo que el usuario escribió a mano; esto es
+    # lo que Shana ha ido aprendiendo sola.
+    turno = [{"role": m.role, "content": m.content} for m in req.messages]
+    ultimo_usuario = next(
+        (m["content"] for m in reversed(turno) if m["role"] == "user"), ""
+    )
+    if config.MEMORY and ultimo_usuario:
+        recuerdos = await memory.search(config.MEMORY_USER_ID, ultimo_usuario)
+        system_prompt += memory.format_for_prompt(recuerdos)
+
+    messages = [{"role": "system", "content": system_prompt}] + turno
 
     async def event_stream():
         def encode(event: dict) -> str:
             return json.dumps(event, ensure_ascii=False) + "\n"
 
+        respuesta = []
         try:
             async for event in ollama_client.stream_chat(
                 messages, allow_tools=config.WEB_SEARCH
             ):
+                if event.get("type") == "token":
+                    respuesta.append(event["text"])
                 yield encode(event)
+
+            # Extraer recuerdos cuesta llamadas extra al LLM y compite por la
+            # GPU: se lanza en segundo plano, ya con la respuesta entregada.
+            texto = "".join(respuesta).strip()
+            if config.MEMORY and ultimo_usuario and texto:
+                asyncio.create_task(
+                    memory.remember(
+                        config.MEMORY_USER_ID,
+                        [
+                            {"role": "user", "content": ultimo_usuario},
+                            {"role": "assistant", "content": texto},
+                        ],
+                    )
+                )
         except httpx.HTTPError as exc:
             # El error viaja como evento para que la interfaz lo pinte como aviso
             # y no como si fuera texto dicho por Shana.
