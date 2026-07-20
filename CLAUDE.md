@@ -34,6 +34,8 @@ SHANA_MODEL=qwen2.5:3b .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 python3 -m py_compile backend/app/*.py                 # quick syntax check (no test suite yet)
 ```
 
+**No cambies de modelo sin medir.** `backend/bench_modelos.py` compara candidatos sobre nuestros fallos reales. Ya se probaron todos los candidatos de 2026 y **`qwen2.5:3b` sigue ganando** (94%): `llama3.2:3b` llama a `buscar_web` hasta para saludar (57%), `qwen3:4b` es razonador (43 s para "hola"), `gemma3:4b` no soporta tools en Ollama, y los 7B **no caben** (buffer contiguo de 4.37 GB, OOM incluso con 5.9 GB libres). Tabla completa en `RUNBOOK.md`. La palanca que sí funcionó fue el *prompt*, no el modelo: acortar las descripciones de herramientas subió el acierto del 80% al 94%. Para lo que un 3B no puede hacer, el camino es el fallback cloud opt-in, no forzar un 7B.
+
 **Jetson memory gotcha (8 GB unified):** loading `qwen2.5:3b` can fail with `cudaMalloc failed: out of memory` even when `free -h` shows GBs free — the unified memory is fragmented by the desktop GUI. Fix: `sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'` (and/or `sudo systemctl restart ollama`), or run headless. Swap does **not** help (GPU can't use it). Fallback models: `qwen2.5:1.5b`, `qwen2.5:0.5b` (tiny, only for pipeline testing). See `RUNBOOK.md`.
 
 The committed `docker-compose.yml` is for later containerized deploy (backend + Postgres + Redis + Qdrant); it reaches the **native** Ollama via `host.docker.internal`. There is **no test suite, linter config, or CI yet** — add them as the code grows; don't assume they exist.

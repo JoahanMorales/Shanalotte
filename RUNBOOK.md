@@ -33,6 +33,33 @@ Modelos usados y su realidad en 8GB (memoria unificada CPU+GPU):
 | `qwen2.5:1.5b` | ~1.0GB | A veces; depende de la fragmentación. Fallback. |
 | `qwen2.5:0.5b` | ~0.5GB | Siempre, pero es tonto: solo para probar la tubería. |
 
+### Comparativa de modelos (medida, no de fichas técnicas)
+
+`backend/bench_modelos.py` mide **los fallos que hemos visto en producción**: saltarse
+la herramienta, llamarla cuando no toca, y dar un «cuándo» que `fechas.py` no sabe leer.
+
+```bash
+cd backend && .venv/bin/python bench_modelos.py qwen2.5:3b --repeticiones 3 --descripciones cortas
+```
+
+| Modelo | Acierto | Latencia | Veredicto |
+|--------|---------|----------|-----------|
+| **`qwen2.5:3b`** | **94%** | 2.4s | **En uso.** Mejor relación acierto/tamaño que todo lo probado. |
+| `llama3.2:3b` | 57% | 3.1s | Descartado: 12/12 en los casos con herramienta, pero llama a `buscar_web` en **9 de 9** en los que no tocaba — hasta con «Hola, ¿qué tal estás?». |
+| `qwen3:4b` | — | 43s | Descartado: es un modelo razonador. 724 tokens de «pensamiento» para decir «hola»; `think=False` y `/no_think` no lo desactivan en Ollama. |
+| `gemma3:4b` | — | — | Descartado: `{"error":"gemma3:4b does not support tools"}`. Sin tool-calling no puede buscar ni crear recordatorios. |
+| `qwen2.5:7b` | — | — | **No cabe.** Pide un buffer CUDA contiguo de 4.37GB y falla con 5.9GB «disponibles» (fragmentación). Ver abajo. |
+
+Los 7B no son viables con el escritorio encendido: el problema no es el total de RAM
+sino el **bloque contiguo**, y soltar la caché no basta (probado: 275Mi de caché,
+5.9Gi libres, y aun así OOM). `OLLAMA_KV_CACHE_TYPE=q8_0` tampoco ayuda aquí — encoge
+la caché KV, no los **pesos**, que son lo que no entra. La única vía sería headless.
+
+Conclusión práctica: **la mejora no está en el modelo local, está en el prompt**.
+Recortar las descripciones de las herramientas subió el acierto del 80% al 94% sin
+cambiar de modelo. Para tareas que un 3B no puede hacer, el camino es el fallback
+opt-in a modelo cloud de `ARCHITECTURE.md`, no forzar un 7B en 8GB compartidos.
+
 ## ⚠️ Problema de memoria (y su solución)
 
 En la Jetson la RAM es **unificada** y se **fragmenta** con el escritorio (GNOME, Chrome, anydesk, Xorg). Síntoma al cargar un modelo:
@@ -63,6 +90,25 @@ Aunque `free -h` muestre GB libres, no hay un **bloque contiguo** suficiente. So
 
 El backend pide el modelo con `keep_alive: -1` y hace una **precarga** al arrancar, para que el
 modelo quede fijado en la GPU y no se descargue por inactividad (recargarlo suele fallar por OOM).
+
+El `keep_alive` **global** de Ollama, en cambio, es de 5 minutos, en
+`/etc/systemd/system/ollama.service.d/shana.conf`:
+
+```ini
+[Service]
+Environment=OLLAMA_KEEP_ALIVE=5m
+Environment=OLLAMA_FLASH_ATTENTION=1
+Environment=OLLAMA_KV_CACHE_TYPE=q8_0
+```
+
+Es a propósito: `nomic-embed-text` (memoria) solo se usa unos segundos por conversación,
+y con el global en `-1` se quedaba residente ocupando ~850MB que hacían falta para el
+modelo de chat. El de chat sigue fijado aparte, por petición, desde `ollama_client.py`.
+
+> Cuidado con los drop-ins: systemd **solo lee `*.conf`**, ignora en silencio cualquier
+> otra extensión, y aplica los archivos en orden alfabético (el último gana). Si una
+> variable no se aplica, `systemctl show ollama -p Environment` dice la verdad;
+> `ls` del directorio dice por qué.
 
 Si ves un OOM en un buffer **pequeño** (ej. `kv cache`, ~100-150MB) en vez de en los pesos (~1.9GB),
 es que intentos fallidos previos **fragmentaron la memoria de la GPU**. Solución:
