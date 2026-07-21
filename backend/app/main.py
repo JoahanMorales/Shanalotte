@@ -10,6 +10,7 @@ Expone:
 import asyncio
 import json
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -36,6 +37,30 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Frases con las que el modelo afirma haber actuado. En pretérito y en primera
+# persona a propósito: «te lo recordaré» o «puedo agendarlo» son promesas o
+# ofertas, no afirmaciones de haberlo hecho, y marcarlas daría falsos avisos en
+# conversación normal.
+_AFIRMA_ACCION = re.compile(
+    r"\b("
+    r"(?:he|ya he|lo he|la he|te lo he)\s+(?:guardad|anotad|apuntad|agendad|program|añadid|registrad)"
+    r"|(?:queda|ha quedado|está|ha sido)\s+(?:guardad|anotad|apuntad|agendad|program|registrad)"
+    r"|(?:lo|la)\s+(?:he\s+)?(?:guardé|anoté|apunté|agendé|programé|añadí|registré)"
+    # También en tercera persona: el 3b se refiere a sí mismo como «tu asistente
+    # guardó este evento». Es la misma afirmación con otro sujeto.
+    r"|\b(?:guardé|anoté|apunté|agendé|programé|añadí|registré"
+    r"|guardó|anotó|apuntó|agendó|programó|añadió|registró)\b"
+    r"|(?:guardado|anotado|apuntado|agendado|programado|registrado)\s+(?:con éxito|correctamente)"
+    r"|se\s+(?:ha\s+)?(?:guardado|anotado|apuntado|agendado|programado|registrado)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _dice_que_actuo(texto: str) -> bool:
+    return bool(_AFIRMA_ACCION.search(texto or ""))
 
 
 class Message(BaseModel):
@@ -348,6 +373,23 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
             # Ya se los ha dicho: no se repiten en el siguiente turno.
             reminders.marcar_vistos([r["id"] for r in vencidos])
+
+            # Red de seguridad contra respuestas que se inventan haber actuado.
+            # Ha pasado dos veces: «he guardado la nota», «ya lo agendé», sin
+            # que se llamara a ninguna herramienta y sin quedar nada. Pedírselo
+            # por prompt no basta con un modelo de 3B, así que se comprueba
+            # aquí, que es determinista: si no actuó ninguna herramienta y aun
+            # así dice que sí, se avisa al usuario en vez de dejarle creer que
+            # su cosa está a salvo.
+            texto_respuesta = "".join(respuesta)
+            if not uso_herramienta and _dice_que_actuo(texto_respuesta):
+                log.warning("Respuesta afirma haber actuado sin herramienta: %r",
+                            texto_respuesta[:120])
+                yield encode({
+                    "type": "aviso",
+                    "message": "Shana ha dicho que lo guardó, pero no se guardó nada. "
+                               "Vuelve a pedírselo empezando por «recuérdame…» o «anota que…».",
+                })
 
             # Extraer recuerdos cuesta llamadas extra al LLM y compite por la
             # GPU: se lanza en segundo plano, ya con la respuesta entregada.

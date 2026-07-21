@@ -37,6 +37,8 @@ El **service worker cachea con red primero, caché solo como red de seguridad �
 
 **Migraciones de SQLite:** `db._migrar()` añade columnas con `ALTER TABLE` — `CREATE TABLE IF NOT EXISTS` no toca una tabla que ya existe. Dos trampas ya pisadas: un `CREATE INDEX` sobre una columna nueva no puede ir en `_ESQUEMA` (corre antes de la migración), y el índice FTS **se reconstruye siempre** — `COUNT(*)` sobre una tabla con `content=` cuenta la tabla real, no el índice, así que "detectar si hace falta" no funciona y deja la base en `database disk image is malformed`.
 
+**El modelo miente sobre haber actuado, y hay que atraparlo en código.** Dos veces en producción dijo «he guardado la nota» y «ya lo agendé» sin llamar a ninguna herramienta. El blindaje del system prompt **no basta con un 3B**. Por eso `main.py › _dice_que_actuo()` comprueba después: si no actuó ninguna herramienta y la respuesta afirma haberlo hecho, se emite un evento `aviso` que la interfaz pinta como corrección. Distingue afirmaciones («lo he agendado», «tu asistente guardó») de promesas y ofertas («te lo recordaré», «¿quieres que lo agende?»), que no deben marcarse. Al tocar ese regex, mira `tests/test_afirma_accion.py`: los negativos importan tanto como los positivos.
+
 **Regla de memoria: si actuó una herramienta, el turno NO se memoriza.** Lo que dice una herramienta salió de SQLite o de la web, no lo dijo el usuario sobre sí mismo. Sin esta regla, las notas y los recordatorios se duplicaban en Mem0 con las horas corrompidas (llegó a guardar *"revisar su horno Claude"* de *"revisar mi claude"*). Hay `GET/DELETE /api/memoria` para revisar y limpiar lo que la extracción se invente.
 
 Next up: Fase 3 (meetings).

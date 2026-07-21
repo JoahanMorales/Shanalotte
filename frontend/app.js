@@ -328,6 +328,10 @@ async function sendMessage(text) {
           sources.push(...(event.sources || []));
           msg.toolDone(event);
         } else if (event.type === "error") msg.error(event.message);
+        // El backend ha detectado que la respuesta afirma haber guardado algo
+        // sin que se guardara nada. Se pinta como aviso, no como texto de
+        // Shana: es una corrección, y tiene que verse que lo dice el sistema.
+        else if (event.type === "aviso") msg.error(event.message);
       }
     }
 

@@ -52,7 +52,7 @@ TIMEOUT_S = 20
 _PROMPT_CLASIFICAR = """Clasifica el mensaje del usuario en una acción:
 
 BUSCAR - pide información actual de internet (noticias, resultados, precios, versiones)
-RECORDAR - quiere que le AVISES en un momento futuro, como una alarma
+RECORDAR - quiere que le AVISES en un momento futuro, o que le AGENDES algo
 ANOTAR - quiere que GUARDES un dato para consultarlo luego; no hay que avisarle
 NOTAS - pregunta por algo que él guardó antes
 NADA - saludos, charla, preguntas sobre sí mismo y conocimiento general
@@ -60,6 +60,9 @@ NADA - saludos, charla, preguntas sobre sí mismo y conocimiento general
 RECORDAR o ANOTAR se decide por si pide un aviso o guardar un dato:
 "recuérdame llamar a mi madre el viernes a las 6" -> RECORDAR (quiere que suene)
 "avísame en 10 minutos" -> RECORDAR
+"agenda una reunión con Víctor el jueves a las 5" -> RECORDAR
+"tengo junta el miércoles a las 11, agéndalo" -> RECORDAR
+"ponme el dentista en el calendario el martes" -> RECORDAR
 "recuerda que Melanie cumple el 27 de febrero" -> ANOTAR (es un dato)
 "guarda que el wifi es TALLER2024" -> ANOTAR
 "agrega una nota de que el coche es un Iveco" -> ANOTAR
