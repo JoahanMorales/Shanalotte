@@ -81,6 +81,26 @@ def conectar():
         cx.close()
 
 
+# Columnas añadidas después de que la tabla ya existiera con datos dentro.
+# `CREATE TABLE IF NOT EXISTS` no las añade a una tabla que ya está creada, así
+# que hay que hacerlo a mano. (tabla, columna, definición)
+_COLUMNAS_NUEVAS = [
+    # Une los avisos de un mismo evento: un recordatorio son varias filas
+    # (ver reminders.ESCALERA), y hay que poder listarlos y cancelarlos juntos.
+    ("recordatorios", "grupo", "TEXT"),
+    # Cuánto faltaba cuando se programó ese aviso: "en 2 horas", "mañana".
+    ("recordatorios", "aviso", "TEXT"),
+]
+
+
+def _migrar(cx) -> None:
+    for tabla, columna, tipo in _COLUMNAS_NUEVAS:
+        existentes = {f[1] for f in cx.execute(f"PRAGMA table_info({tabla})").fetchall()}
+        if columna not in existentes:
+            cx.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+
+
 def inicializar() -> None:
     with conectar() as cx:
         cx.executescript(_ESQUEMA)
+        _migrar(cx)

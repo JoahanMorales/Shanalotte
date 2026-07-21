@@ -153,7 +153,11 @@ function addShanaMessage() {
           // Se muestra la fecha que entendió el modelo: es lo que hay que poder
           // corregir de un vistazo, porque calcula fechas mal.
           if (event.ok && event.cuando) {
-            q.textContent = `${event.detalle} — ${fechaLegible(event.cuando)}`;
+            // Los avisos previos se enseñan aquí: es la única forma de saber
+            // que va a sonar varias veces y no solo a la hora exacta.
+            const previos = (event.avisos || 1) - 1;
+            const extra = previos > 0 ? ` · ${previos} aviso${previos > 1 ? "s" : ""} antes` : "";
+            q.textContent = `${event.detalle} — ${fechaLegible(event.cuando)}${extra}`;
           } else if (!event.ok) {
             chip.querySelector(".label").textContent = "no se programó";
           }

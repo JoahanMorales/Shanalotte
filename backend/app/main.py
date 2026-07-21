@@ -76,6 +76,15 @@ async def get_recordatorios() -> list[dict[str, Any]]:
     return reminders.listar(config.MEMORY_USER_ID)
 
 
+@app.delete("/api/recordatorios/{grupo}")
+async def delete_recordatorio(grupo: str) -> dict[str, Any]:
+    """Cancela un evento con todos sus avisos."""
+    quitados = reminders.cancelar(config.MEMORY_USER_ID, grupo)
+    if not quitados:
+        raise HTTPException(status_code=404, detail="No existe ese recordatorio.")
+    return {"ok": True, "avisos_cancelados": quitados}
+
+
 @app.get("/api/notas")
 async def get_notas(q: str = "") -> list[dict[str, Any]]:
     """Notas del usuario. Con `?q=` busca; sin nada, devuelve las últimas."""

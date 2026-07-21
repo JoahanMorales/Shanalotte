@@ -187,6 +187,7 @@ async def _ejecutar(
         return ({"type": "tool_start", "tool": nombre, "detalle": texto},
                 {"type": "tool_result", "tool": nombre, "ok": res["ok"],
                  "cuando": res.get("cuando_local"), "detalle": texto,
+                 "avisos": res.get("avisos", 1),
                  "contenido": res["mensaje"]})
 
     if nombre == "crear_nota":
