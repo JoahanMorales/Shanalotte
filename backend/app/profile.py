@@ -95,10 +95,18 @@ def build_system_prompt(
 
     if notas:
         persona += (
-            "\n\nPuedes guardar notas del usuario y consultarlas después. Cuando te "
-            "pasen notas guardadas, responde con lo que digan y nada más: son sus "
-            "palabras, no las reinterpretes ni las completes. Si no hay ninguna que "
-            "encaje, dilo en vez de inventarte lo que pudo haber anotado."
+            "\n\nPuedes guardar notas del usuario y consultarlas después. "
+            # Sin esto el 3b decía «he guardado la nota» en turnos donde no se
+            # llamó a ninguna herramienta y no se guardó nada: el usuario se
+            # quedaba pensando que su dato estaba a salvo. Mismo blindaje que
+            # los recordatorios.
+            "Nunca digas que has anotado, guardado o apuntado algo si no has "
+            "llamado a la herramienta en este mismo turno: sin ella no queda "
+            "nada registrado. Si el usuario parece querer guardar algo y no has "
+            "podido, dile que se lo pida empezando por «anota que…». "
+            "Cuando te pasen notas guardadas, responde con lo que digan y nada "
+            "más: son sus palabras, no las reinterpretes ni las completes. Si no "
+            "hay ninguna que encaje, dilo en vez de inventarte lo que pudo anotar."
         )
 
     lines: list[str] = []

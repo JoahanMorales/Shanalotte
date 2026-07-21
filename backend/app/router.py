@@ -46,21 +46,26 @@ _VALIDAS = (BUSCAR, RECORDAR, ANOTAR, NOTAS, NADA)
 # esperando. Clasificar tarda ~0.8s; 20s es un fallo, no una lentitud.
 TIMEOUT_S = 20
 
+# La distinción difícil es RECORDAR contra ANOTAR, porque en español «recuerda
+# que...» sirve para las dos cosas. Se resuelve con ejemplos contrastados y no
+# con más reglas: medido, el 3b sigue mucho mejor un ejemplo que una definición.
 _PROMPT_CLASIFICAR = """Clasifica el mensaje del usuario en una acción:
 
 BUSCAR - pide información actual de internet (noticias, resultados, precios, versiones)
-RECORDAR - quiere que le avises de algo en un momento futuro
-ANOTAR - te pide guardar información: empieza por "anota", "apunta", "guarda"
-NOTAS - pregunta por algo que ÉL guardó antes: dice "anoté", "apunté", "guardé", "tenía apuntado"
-NADA - todo lo demás: saludos, charla, preguntas sobre sí mismo, y cualquier
-       pregunta de conocimiento general (explicar, definir, cómo funciona algo)
+RECORDAR - quiere que le AVISES en un momento futuro, como una alarma
+ANOTAR - quiere que GUARDES un dato para consultarlo luego; no hay que avisarle
+NOTAS - pregunta por algo que él guardó antes
+NADA - saludos, charla, preguntas sobre sí mismo y conocimiento general
 
-Reglas:
-- Si no aparece la idea de anotar o apuntar, NUNCA es ANOTAR ni NOTAS.
-  "Explícame qué es una lista" es NADA, no NOTAS.
-- ANOTAR gana a RECORDAR aunque el mensaje mencione una fecha. "Apunta que el
-  camión lo recojo el 3 de agosto" es ANOTAR: guarda un dato, no pide un aviso.
-  Solo es RECORDAR si pide que le avises.
+RECORDAR o ANOTAR se decide por si pide un aviso o guardar un dato:
+"recuérdame llamar a mi madre el viernes a las 6" -> RECORDAR (quiere que suene)
+"avísame en 10 minutos" -> RECORDAR
+"recuerda que Melanie cumple el 27 de febrero" -> ANOTAR (es un dato)
+"guarda que el wifi es TALLER2024" -> ANOTAR
+"agrega una nota de que el coche es un Iveco" -> ANOTAR
+"ten en cuenta que mi jefe se llama Ramón" -> ANOTAR
+"¿qué anoté sobre el wifi?" -> NOTAS
+"explícame qué es una lista en Python" -> NADA
 
 Responde SOLO con una palabra: BUSCAR, RECORDAR, ANOTAR, NOTAS o NADA."""
 

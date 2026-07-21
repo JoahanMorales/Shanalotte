@@ -248,7 +248,12 @@ async def chat(req: ChatRequest) -> StreamingResponse:
                 plan = await router.planificar(ultimo_usuario)
 
             mensajes_modelo = messages
-            usar_tools = herramientas
+            # Si el router opinó, se le hace caso también cuando dice «nada»: la
+            # llamada final va sin herramientas. Dejárselas «por si acaso» hacía
+            # que el modelo buscara en internet en mitad de una charla — medido
+            # con «hoy hace mucho calor», que disparó una búsqueda web. Además
+            # así se ahorran ~300 tokens de esquemas en cada mensaje.
+            usar_tools = [] if (config.ROUTER and ultimo_usuario) else herramientas
             if plan and plan["herramienta"] in herramientas:
                 inicio, resultado = await ollama_client.ejecutar(
                     plan["herramienta"], plan["args"],
