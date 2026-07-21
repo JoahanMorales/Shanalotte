@@ -20,7 +20,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, memory, notes, ollama_client, profile, push, reminders, router
+from . import (config, db, horario, memory, notes, ollama_client, profile, push,
+               reminders, router)
 
 # Los logs de la app se emiten a INFO. Por defecto el logger raíz está en
 # WARNING y no se veía nada de lo que hacen la memoria, los recordatorios ni el
@@ -178,6 +179,36 @@ async def delete_recordatorio(grupo: str) -> dict[str, Any]:
 class NotaEntrada(BaseModel):
     titulo: str = ""
     texto: str
+
+
+@app.get("/api/horario")
+async def get_horario() -> dict[str, Any]:
+    """La semana entera más qué toca ahora, que es lo que abre la pestaña."""
+    return {"clases": horario.semana(config.MEMORY_USER_ID),
+            "ahora": horario.consultar(config.MEMORY_USER_ID)}
+
+
+@app.post("/api/horario")
+async def post_horario(clase: dict[str, Any]) -> dict[str, Any]:
+    """Alta o corrección a mano. Es la red de seguridad del parseo del modelo:
+    si entendió mal una clase, aquí se arregla sin pelearse con el chat."""
+    res = horario.guardar(
+        config.MEMORY_USER_ID,
+        str(clase.get("materia") or ""), clase.get("dia"),
+        str(clase.get("inicio") or ""), str(clase.get("fin") or ""),
+        str(clase.get("salon") or ""), str(clase.get("edificio") or ""),
+        str(clase.get("profesor") or ""))
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    return res
+
+
+@app.delete("/api/horario/{clase_id}")
+async def delete_horario(clase_id: int) -> dict[str, Any]:
+    res = horario.borrar(config.MEMORY_USER_ID, clase_id)
+    if not res["ok"]:
+        raise HTTPException(status_code=404, detail=res["mensaje"])
+    return res
 
 
 @app.get("/api/notas")

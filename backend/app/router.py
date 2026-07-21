@@ -39,8 +39,15 @@ BUSCAR = "BUSCAR"
 RECORDAR = "RECORDAR"
 ANOTAR = "ANOTAR"
 NOTAS = "NOTAS"
+# Una sola intención para el horario, no dos. Se probó separar HORARIO (contar
+# tus clases) de CLASE (preguntar por ellas) y el modelo confundía una con otra
+# 5 veces de 8: los dos hablan de lo mismo, y con un 3B eso basta para que no
+# elija. Distinguir pregunta de afirmación es trivial en código —lo hace
+# `_es_pregunta`— así que aquí solo se decide el TEMA, y el modo lo decide el
+# código, igual que con guardar/situar dentro de la propia herramienta.
+CLASES = "CLASES"
 
-_VALIDAS = (BUSCAR, RECORDAR, ANOTAR, NOTAS, NADA)
+_VALIDAS = (BUSCAR, RECORDAR, ANOTAR, NOTAS, CLASES, NADA)
 
 # Si el modelo tarda más que esto, se sigue sin router en vez de dejar al usuario
 # esperando. Clasificar tarda ~0.8s; 20s es un fallo, no una lentitud.
@@ -51,26 +58,32 @@ TIMEOUT_S = 20
 # con más reglas: medido, el 3b sigue mucho mejor un ejemplo que una definición.
 _PROMPT_CLASIFICAR = """Clasifica el mensaje del usuario en una acción:
 
-BUSCAR - pide información actual de internet (noticias, resultados, precios, versiones)
-RECORDAR - quiere que le AVISES en un momento futuro, o que le AGENDES algo
-ANOTAR - quiere que GUARDES un dato para consultarlo luego; no hay que avisarle
+BUSCAR - pide información de internet (noticias, resultados, precios, versiones)
+RECORDAR - quiere que le AVISES a una hora, o que le AGENDES algo puntual
+ANOTAR - quiere que GUARDES un dato para consultarlo luego
 NOTAS - pregunta por algo que él guardó antes
-NADA - saludos, charla, preguntas sobre sí mismo y conocimiento general
+CLASES - cualquier cosa sobre sus CLASES de la escuela: cuándo son, en qué salón,
+         qué profesor, o qué le toca ahora
+NADA - saludos, charla, conocimiento general
 
-RECORDAR o ANOTAR se decide por si pide un aviso o guardar un dato:
-"recuérdame llamar a mi madre el viernes a las 6" -> RECORDAR (quiere que suene)
-"avísame en 10 minutos" -> RECORDAR
+Ejemplos:
+"los martes tengo matemáticas de 11 a 13" -> CLASES
+"química es en el laboratorio 2" -> CLASES
+"el profesor de cálculo es Ramón" -> CLASES
+"¿qué clase tengo ahora?" -> CLASES
+"¿qué me toca el jueves?" -> CLASES
+"recuérdame entregar la tarea de mates el lunes" -> RECORDAR
 "agenda una reunión con Víctor el jueves a las 5" -> RECORDAR
-"tengo junta el miércoles a las 11, agéndalo" -> RECORDAR
-"ponme el dentista en el calendario el martes" -> RECORDAR
-"recuerda que Melanie cumple el 27 de febrero" -> ANOTAR (es un dato)
+"avísame en 10 minutos" -> RECORDAR
 "guarda que el wifi es TALLER2024" -> ANOTAR
-"agrega una nota de que el coche es un Iveco" -> ANOTAR
 "ten en cuenta que mi jefe se llama Ramón" -> ANOTAR
 "¿qué anoté sobre el wifi?" -> NOTAS
+"busca quién ganó el mundial" -> BUSCAR
 "explícame qué es una lista en Python" -> NADA
 
-Responde SOLO con una palabra: BUSCAR, RECORDAR, ANOTAR, NOTAS o NADA."""
+Nombrar una materia (física, química, cálculo...) es CLASES aunque diga "agrega".
+
+Responde SOLO con una palabra."""
 
 # Los prompts de extracción usan un **ejemplo real** en vez de describir los
 # campos. Describiéndolos, el modelo copiaba la descripción dentro del JSON
@@ -101,6 +114,50 @@ _PROMPT_BUSQUEDA = """Extrae qué hay que buscar en internet y devuelve SOLO un 
 Ejemplo:
 Usuario: "busca quién ganó el mundial de 2026"
 Respuesta: {"consulta": "quién ganó el mundial de fútbol 2026"}"""
+
+# Un solo extractor para las dos cosas que se hacen con un horario — dar de alta
+# una clase y decir dónde es — porque el modelo elige peor cuantas más opciones
+# parecidas se le den. Aquí no elige: suelta los campos que reconozca y es
+# `main.py` quien decide, mirando si vino día u hora, si toca `guardar` o
+# `situar`. El código sí puede permitirse un `if`.
+_PROMPT_HORARIO = """Extrae las clases de las que habla el usuario y devuelve SOLO un JSON.
+
+Ejemplo 1:
+Usuario: "los martes y jueves tengo matemáticas de 11 a 13"
+Respuesta: {"clases": [
+  {"materia": "Matemáticas", "dia": "martes", "inicio": "11:00", "fin": "13:00"},
+  {"materia": "Matemáticas", "dia": "jueves", "inicio": "11:00", "fin": "13:00"}]}
+
+Ejemplo 2:
+Usuario: "mates me toca en el salón A-204 del edificio 3"
+Respuesta: {"clases": [
+  {"materia": "mates", "salon": "A-204", "edificio": "Edificio 3"}]}
+
+Pon solo los campos que el usuario haya dicho. Si no dice el día, no lo pongas.
+Copia el nombre de la materia tal y como lo dijo, sin corregirlo."""
+
+
+# Palabras con las que arranca una pregunta. Solo cuentan al PRINCIPIO: "tengo"
+# a mitad de frase está en "los martes tengo mates", que es una afirmación.
+_INICIO_PREGUNTA = (
+    "que", "qué", "cual", "cuál", "cuales", "cuáles", "donde", "dónde",
+    "cuando", "cuándo", "a que", "a qué", "dime", "sabes", "tengo",
+)
+
+
+def _es_pregunta(mensaje: str) -> bool:
+    """¿El usuario pregunta por su horario, o lo está contando?
+
+    Esto lo decide el código y no el modelo a propósito: separarlo en dos
+    intenciones hizo que confundiera una con otra 5 veces de 8, mientras que
+    aquí es un signo de interrogación o la primera palabra. Aburrido y exacto.
+    """
+    t = (mensaje or "").strip().lower()
+    if not t:
+        return False
+    if "?" in t or "¿" in t:
+        return True
+    return any(t.startswith(p + " ") for p in _INICIO_PREGUNTA)
 
 
 async def _llamar(sistema: str, mensaje: str, json_salida: bool, num_predict: int) -> str:
@@ -185,6 +242,25 @@ async def planificar(mensaje: str) -> dict | None:
             datos = await _extraer(_PROMPT_BUSQUEDA, mensaje)
             return {"herramienta": "buscar_web",
                     "args": {"consulta": datos.get("consulta") or mensaje}}
+
+        if intencion == CLASES:
+            # Preguntar no cuesta una llamada: qué clase toca lo decide la hora
+            # del reloj contra la tabla, así que se va directo a consultar y se
+            # ahorran ~1.7 s en la operación más frecuente del día.
+            if _es_pregunta(mensaje):
+                return {"herramienta": "consultar_horario", "args": {}}
+
+            datos = await _extraer(_PROMPT_HORARIO, mensaje)
+            clases = datos.get("clases")
+            # El modelo a veces devuelve la clase suelta en vez de dentro de una
+            # lista. Es más barato admitirlo aquí que insistirle en el prompt.
+            if isinstance(datos, dict) and not clases and datos.get("materia"):
+                clases = [datos]
+            if not isinstance(clases, list) or not clases:
+                # No se entendió ninguna clase que guardar; lo más probable es
+                # que fuera una pregunta rara. Consultar no rompe nada.
+                return {"herramienta": "consultar_horario", "args": {}}
+            return {"herramienta": "guardar_horario", "args": {"clases": clases}}
 
         if intencion == NOTAS:
             # Consultar notas no necesita una segunda llamada: la búsqueda de

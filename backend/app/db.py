@@ -31,6 +31,31 @@ CREATE TABLE IF NOT EXISTS suscripciones (
     creada_en  TEXT NOT NULL
 );
 
+-- Horario de clases. Las horas van como 'HH:MM' de reloj local y NO como
+-- instantes UTC, al revés que los recordatorios: un horario es una regla que
+-- se repite («los martes a las 11»), no un momento. Guardarlo en UTC haría que
+-- la clase se moviera sola al cambiar la hora oficial.
+-- El relleno a dos dígitos importa porque se compara como texto: sin el cero,
+-- '9:00' > '11:00' en orden alfabético.
+CREATE TABLE IF NOT EXISTS horario (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id        TEXT NOT NULL,
+    materia        TEXT NOT NULL,
+    -- Sin tildes ni mayúsculas: SQLite no sabe quitar tildes, y «Matemáticas»
+    -- tiene que encontrarse diciendo «matematicas». Mismo motivo que
+    -- notas.titulo_norm.
+    materia_norm   TEXT NOT NULL DEFAULT '',
+    dia            INTEGER NOT NULL,        -- 0 lunes .. 6 domingo (weekday())
+    inicio         TEXT NOT NULL,           -- 'HH:MM' local
+    fin            TEXT NOT NULL,
+    salon          TEXT NOT NULL DEFAULT '',
+    edificio       TEXT NOT NULL DEFAULT '',
+    profesor       TEXT NOT NULL DEFAULT '',
+    creada_en      TEXT NOT NULL,
+    actualizada_en TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_horario_dia ON horario (user_id, dia, inicio);
+
 CREATE TABLE IF NOT EXISTS notas (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       TEXT NOT NULL,

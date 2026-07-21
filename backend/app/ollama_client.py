@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from . import config, notes, reminders, websearch
+from . import config, horario, notes, reminders, websearch
 
 # Herramienta que se le ofrece al modelo. Ollama pasa `tools` al modelo y qwen2.5
 # decide solo si la llama. Ver ROADMAP.md › Fase 6 y websearch.py.
@@ -135,12 +135,51 @@ BUSCAR_NOTAS = {
     },
 }
 
+GUARDAR_HORARIO = {
+    "type": "function",
+    "function": {
+        "name": "guardar_horario",
+        "description": "Guarda o corrige las clases de la escuela del usuario.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "clases": {
+                    "type": "array",
+                    "description": "Cada clase con lo que se sepa: materia, dia, inicio, fin, salon, edificio, profesor.",
+                    "items": {"type": "object"},
+                },
+            },
+            "required": ["clases"],
+        },
+    },
+}
+
+CONSULTAR_HORARIO = {
+    "type": "function",
+    "function": {
+        "name": "consultar_horario",
+        "description": "Dice qué clase tiene el usuario ahora y cuál es la siguiente.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "consulta": {
+                    "type": "string",
+                    "description": "La pregunta tal cual (ej. '¿qué clase tengo ahora?').",
+                },
+            },
+            "required": [],
+        },
+    },
+}
+
 # Nombre -> definición. `stream_chat` recibe qué nombres están habilitados.
 HERRAMIENTAS = {
     "buscar_web": BUSCAR_WEB,
     "crear_recordatorio": CREAR_RECORDATORIO,
     "crear_nota": CREAR_NOTA,
     "buscar_notas": BUSCAR_NOTAS,
+    "guardar_horario": GUARDAR_HORARIO,
+    "consultar_horario": CONSULTAR_HORARIO,
 }
 
 
@@ -201,6 +240,58 @@ async def _ejecutar(
                 {"type": "tool_result", "tool": nombre, "ok": res["ok"],
                  "detalle": res.get("titulo") or texto[:80],
                  "nota_id": res.get("id"), "contenido": res["mensaje"]})
+
+    if nombre == "guardar_horario":
+        crudas = args.get("clases")
+        if isinstance(crudas, dict):
+            crudas = [crudas]
+        if not isinstance(crudas, list):
+            crudas = []
+
+        hechas, fallos = [], []
+        for c in crudas:
+            if not isinstance(c, dict):
+                continue
+            materia = str(c.get("materia") or "").strip()
+            if not materia:
+                continue
+            salon = str(c.get("salon") or "")
+            edificio = str(c.get("edificio") or "")
+            profesor = str(c.get("profesor") or "")
+            # Sin día ni hora, esto no es una clase nueva sino un dato sobre una
+            # que ya existe («mates me toca en el A-204»). Es el `if` que evita
+            # tener que enseñarle al modelo a distinguir dos operaciones.
+            if not c.get("dia") and not c.get("inicio"):
+                res = horario.situar(user_id, materia, salon, edificio, profesor)
+            else:
+                res = horario.guardar(
+                    user_id, materia, c.get("dia"), str(c.get("inicio") or ""),
+                    str(c.get("fin") or ""), salon, edificio, profesor)
+            (hechas if res["ok"] else fallos).append(res["mensaje"])
+
+        if not hechas and not fallos:
+            return ({"type": "tool_start", "tool": nombre, "detalle": ""},
+                    {"type": "tool_result", "tool": nombre, "ok": False,
+                     "contenido": "No se entendió ninguna clase. Pide que lo repita "
+                                  "con materia, día y hora."})
+        partes = []
+        if hechas:
+            partes.append("Guardado: " + " ".join(hechas))
+        if fallos:
+            # Los fallos se le devuelven al modelo para que los cuente, en vez de
+            # tragárselos: callar aquí es lo que hace creer que quedó guardado.
+            partes.append("No se pudo: " + " ".join(fallos))
+        return ({"type": "tool_start", "tool": nombre,
+                 "detalle": f"{len(hechas)} clase(s)"},
+                {"type": "tool_result", "tool": nombre, "ok": bool(hechas),
+                 "detalle": f"{len(hechas)} guardada(s), {len(fallos)} con problema",
+                 "contenido": " ".join(partes)})
+
+    if nombre == "consultar_horario":
+        texto = horario.resumen(user_id)
+        return ({"type": "tool_start", "tool": nombre, "detalle": ""},
+                {"type": "tool_result", "tool": nombre, "ok": True,
+                 "detalle": "horario", "contenido": texto})
 
     if nombre == "buscar_notas":
         consulta = str(args.get("consulta") or "").strip() or mensaje_usuario
