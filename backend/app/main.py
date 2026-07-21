@@ -19,7 +19,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import config, db, memory, ollama_client, profile, push, reminders
+from . import config, db, memory, notes, ollama_client, profile, push, reminders, router
 
 # Los logs de la app se emiten a INFO. Por defecto el logger raíz está en
 # WARNING y no se veía nada de lo que hacen la memoria, los recordatorios ni el
@@ -76,6 +76,33 @@ async def get_recordatorios() -> list[dict[str, Any]]:
     return reminders.listar(config.MEMORY_USER_ID)
 
 
+@app.get("/api/notas")
+async def get_notas(q: str = "") -> list[dict[str, Any]]:
+    """Notas del usuario. Con `?q=` busca; sin nada, devuelve las últimas."""
+    if q.strip():
+        return notes.buscar(config.MEMORY_USER_ID, q, limite=50)
+    return notes.listar(config.MEMORY_USER_ID, limite=50)
+
+
+@app.delete("/api/notas/{nota_id}")
+async def delete_nota(nota_id: int) -> dict[str, Any]:
+    if not notes.borrar(config.MEMORY_USER_ID, nota_id):
+        raise HTTPException(status_code=404, detail="No existe esa nota.")
+    return {"ok": True}
+
+
+@app.get("/api/memoria")
+async def get_memoria() -> list[dict[str, Any]]:
+    return await memory.listar(config.MEMORY_USER_ID)
+
+
+@app.delete("/api/memoria/{memoria_id}")
+async def delete_memoria(memoria_id: str) -> dict[str, Any]:
+    if not await memory.borrar(memoria_id):
+        raise HTTPException(status_code=404, detail="No se pudo borrar ese recuerdo.")
+    return {"ok": True}
+
+
 @app.get("/health")
 async def health() -> dict[str, Any]:
     return {
@@ -106,6 +133,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         profile.load_profile(),
         web_search=config.WEB_SEARCH,
         recordatorios=config.RECORDATORIOS,
+        notas=config.NOTAS,
     )
 
     # Memoria (Fase 2): se recupera lo relevante para *este* mensaje y se añade
@@ -133,21 +161,51 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         herramientas.append("buscar_web")
     if config.RECORDATORIOS:
         herramientas.append("crear_recordatorio")
+    if config.NOTAS:
+        herramientas += ["crear_nota", "buscar_notas"]
 
     async def event_stream():
         def encode(event: dict) -> str:
             return json.dumps(event, ensure_ascii=False) + "\n"
 
         respuesta = []
-        uso_recordatorio = False
+        # Si en el turno actuó una herramienta, NO se memoriza. La memoria sirve
+        # para saber quién es el usuario, y lo que dice una herramienta no lo
+        # dijo él: salió de SQLite o de la web. Memorizarlo duplicaba las notas y
+        # los recordatorios en Mem0 con las horas corrompidas ("revisar su horno
+        # Claude"), y encima gastaba llamadas al LLM en segundo plano.
+        uso_herramienta = False
         try:
+            # Router (ver router.py): se decide la acción *antes* de responder.
+            # Si decide algo, se ejecuta aquí y la llamada final va sin `tools`
+            # — el modelo solo tiene que redactar, que es lo que hace bien.
+            plan = None
+            if config.ROUTER and ultimo_usuario:
+                plan = await router.planificar(ultimo_usuario)
+
+            mensajes_modelo = messages
+            usar_tools = herramientas
+            if plan and plan["herramienta"] in herramientas:
+                inicio, resultado = await ollama_client.ejecutar(
+                    plan["herramienta"], plan["args"],
+                    config.MEMORY_USER_ID, ultimo_usuario,
+                )
+                yield encode(inicio)
+                contenido = resultado.pop("contenido", "")
+                yield encode(resultado)
+                uso_herramienta = True
+                mensajes_modelo = messages + [
+                    {"role": "tool", "name": plan["herramienta"], "content": contenido}
+                ]
+                usar_tools = []
+
             async for event in ollama_client.stream_chat(
-                messages, herramientas=herramientas, user_id=config.MEMORY_USER_ID
+                mensajes_modelo, herramientas=usar_tools, user_id=config.MEMORY_USER_ID
             ):
                 if event.get("type") == "token":
                     respuesta.append(event["text"])
-                elif event.get("tool") == "crear_recordatorio":
-                    uso_recordatorio = True
+                elif event.get("type") == "tool_start":
+                    uso_herramienta = True
                 yield encode(event)
 
             # Ya se los ha dicho: no se repiten en el siguiente turno.
@@ -155,13 +213,8 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
             # Extraer recuerdos cuesta llamadas extra al LLM y compite por la
             # GPU: se lanza en segundo plano, ya con la respuesta entregada.
-            # Los turnos que programan un recordatorio NO se memorizan: el
-            # recordatorio ya vive en SQLite, que es la fuente de verdad.
-            # Guardarlo además como recuerdo difuso lo duplicaba, le corrompía la
-            # hora, y hacía que al pedir uno nuevo el modelo respondiera que ya
-            # estaba puesto y no llamara a la herramienta.
             texto = "".join(respuesta).strip()
-            if config.MEMORY and ultimo_usuario and texto and not uso_recordatorio:
+            if config.MEMORY and ultimo_usuario and texto and not uso_herramienta:
                 asyncio.create_task(
                     memory.remember(
                         config.MEMORY_USER_ID,

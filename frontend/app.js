@@ -21,6 +21,15 @@ let controller = null; // AbortController de la petición en curso
 // Cada cuánto se repinta la respuesta mientras llega (ms).
 const RENDER_MS = 90;
 
+// Cómo se pinta cada herramienta mientras corre. Una tabla y no condicionales:
+// al añadir la tercera y la cuarta, el `es X ? A : B` ya mentía.
+const TOOL_UI = {
+  buscar_web: { icon: "search", label: "buscando" },
+  crear_recordatorio: { icon: "bell", label: "programando" },
+  crear_nota: { icon: "note", label: "anotando" },
+  buscar_notas: { icon: "note", label: "leyendo notas" },
+};
+
 // ---------- Utilidades ----------
 
 function icon(name, cls = "icon") {
@@ -125,10 +134,10 @@ function addShanaMessage() {
       const chip = document.createElement("div");
       chip.className = "tool-chip running";
       chip.dataset.tool = tool;
-      const esRecordatorio = tool === "crear_recordatorio";
+      const info = TOOL_UI[tool] || TOOL_UI.buscar_web;
       chip.innerHTML =
-        `${icon(esRecordatorio ? "bell" : "search")}` +
-        `<span class="label">${esRecordatorio ? "programando" : "buscando"}</span>` +
+        `${icon(info.icon)}` +
+        `<span class="label">${info.label}</span>` +
         `<span class="q"></span>`;
       chip.querySelector(".q").textContent = detalle || "";
       tools.append(chip);
@@ -148,6 +157,16 @@ function addShanaMessage() {
           } else if (!event.ok) {
             chip.querySelector(".label").textContent = "no se programó";
           }
+        } else if (event.tool === "crear_nota") {
+          chip.classList.add(event.ok ? "ok" : "fail");
+          chip.querySelector(".label").textContent = event.ok ? "anotado" : "no se guardó";
+        } else if (event.tool === "buscar_notas") {
+          chip.classList.add("ok");
+          // Cuántas notas se usaron para responder: si dice 0, la respuesta no
+          // sale de tus notas y conviene desconfiar de ella.
+          const n = event.encontradas || 0;
+          chip.querySelector(".label").textContent =
+            n === 0 ? "sin notas" : n === 1 ? "1 nota" : `${n} notas`;
         }
       }
       addSources(sources, event.sources);

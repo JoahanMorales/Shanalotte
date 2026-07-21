@@ -30,6 +30,37 @@ CREATE TABLE IF NOT EXISTS suscripciones (
     datos      TEXT NOT NULL,
     creada_en  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS notas (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id   TEXT NOT NULL,
+    texto     TEXT NOT NULL,
+    creada_en TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notas_usuario ON notas (user_id, creada_en);
+
+-- Índice de texto completo sobre `notas`. `content=` evita duplicar el texto:
+-- FTS5 guarda solo el índice y lee el contenido de la tabla real.
+-- remove_diacritics 2 hace que "camion" encuentre "camión", que es como se
+-- escribe de verdad cuando dictas rápido desde el móvil.
+CREATE VIRTUAL TABLE IF NOT EXISTS notas_fts USING fts5(
+    texto,
+    content='notas',
+    content_rowid='id',
+    tokenize="unicode61 remove_diacritics 2"
+);
+
+-- Disparadores para mantener el índice en sincronía con la tabla.
+CREATE TRIGGER IF NOT EXISTS notas_ai AFTER INSERT ON notas BEGIN
+    INSERT INTO notas_fts (rowid, texto) VALUES (new.id, new.texto);
+END;
+CREATE TRIGGER IF NOT EXISTS notas_ad AFTER DELETE ON notas BEGIN
+    INSERT INTO notas_fts (notas_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
+END;
+CREATE TRIGGER IF NOT EXISTS notas_au AFTER UPDATE ON notas BEGIN
+    INSERT INTO notas_fts (notas_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
+    INSERT INTO notas_fts (rowid, texto) VALUES (new.id, new.texto);
+END;
 """
 
 

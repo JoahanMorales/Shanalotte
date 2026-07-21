@@ -34,6 +34,16 @@ MEMORY_USER_ID: str = os.getenv("SHANA_USER_ID", "joahan")
 
 RECORDATORIOS: bool = os.getenv("SHANA_RECORDATORIOS", "1").lower() not in ("0", "false", "no")
 
+# --- Notas y router de intención ---
+
+NOTAS: bool = os.getenv("SHANA_NOTAS", "1").lower() not in ("0", "false", "no")
+
+# Router: clasifica la intención en una llamada aparte antes de responder, en vez
+# de darle las herramientas al modelo y que decida sobre la marcha (ver router.py).
+# Cuesta ~0.8s por mensaje y a cambio quita ~300 tokens de esquemas de la llamada
+# final. Con SHANA_ROUTER=0 se vuelve al modo `tools`, que sigue funcionando.
+ROUTER: bool = os.getenv("SHANA_ROUTER", "1").lower() not in ("0", "false", "no")
+
 # Contacto del claim `sub` de VAPID. Apple valida el formato y devuelve
 # 403 BadJwtToken si el dominio no es real: `mailto:shana@localhost` se
 # rechazaba. Acepta un mailto: o un https:// completo; si se pone algo sin

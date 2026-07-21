@@ -46,7 +46,10 @@ def save_profile(profile: dict[str, Any]) -> dict[str, Any]:
 
 
 def build_system_prompt(
-    profile: dict[str, Any], web_search: bool = False, recordatorios: bool = False
+    profile: dict[str, Any],
+    web_search: bool = False,
+    recordatorios: bool = False,
+    notas: bool = False,
 ) -> str:
     """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
     persona = (
@@ -88,6 +91,14 @@ def build_system_prompt(
             "usuario ('el viernes a las 6'): no calcules tú la fecha, la resuelve el "
             "servidor. Después repítele el día y la hora que te confirme la "
             "herramienta, para que pueda corregirte si no era eso."
+        )
+
+    if notas:
+        persona += (
+            "\n\nPuedes guardar notas del usuario y consultarlas después. Cuando te "
+            "pasen notas guardadas, responde con lo que digan y nada más: son sus "
+            "palabras, no las reinterpretes ni las completes. Si no hay ninguna que "
+            "encaje, dilo en vez de inventarte lo que pudo haber anotado."
         )
 
     lines: list[str] = []

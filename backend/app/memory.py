@@ -154,6 +154,44 @@ async def remember(user_id: str, messages: list[dict]) -> None:
         log.warning("Fallo al guardar recuerdos: %s", exc)
 
 
+async def listar(user_id: str, limit: int = 200) -> list[dict]:
+    """Todos los recuerdos, con su id, para poder revisarlos y borrarlos.
+
+    Hace falta porque la extracción se equivoca: el 3b mezcla atributos entre
+    hechos y ha llegado a guardar "revisar su horno Claude" a partir de
+    "revisar mi claude". Sin una forma de ver y borrar, esos errores se quedan
+    para siempre contaminando cada respuesta.
+    """
+    client = _client()
+    if client is None:
+        return []
+    try:
+        raw = await asyncio.to_thread(
+            client.get_all, filters={"user_id": user_id}, limit=limit
+        )
+    except Exception as exc:
+        log.warning("Fallo al listar recuerdos: %s", exc)
+        return []
+    items = raw.get("results", []) if isinstance(raw, dict) else (raw or [])
+    return [
+        {"id": i.get("id"), "texto": i.get("memory"), "creado_en": i.get("created_at")}
+        for i in items
+        if isinstance(i, dict)
+    ]
+
+
+async def borrar(memoria_id: str) -> bool:
+    client = _client()
+    if client is None:
+        return False
+    try:
+        await asyncio.to_thread(client.delete, memory_id=memoria_id)
+        return True
+    except Exception as exc:
+        log.warning("Fallo al borrar el recuerdo %s: %s", memoria_id, exc)
+        return False
+
+
 def format_for_prompt(memories: list[str]) -> str:
     """Convierte los recuerdos en un bloque para el system prompt."""
     if not memories:

@@ -70,6 +70,42 @@ No todo se guarda. Shana evalúa **importancia** (¿ayudará en el futuro?), **p
 - "Soy programador y trabajo con Python." → guardar.
 - "Me gusta VS Code." → guardar como preferencia.
 
+### Qué NO entra en la memoria (regla implementada)
+
+**Si en el turno actuó una herramienta, el turno no se memoriza.** Lo que dice
+una herramienta salió de SQLite o de la web; no lo contó el usuario sobre sí
+mismo, que es lo único que la memoria debe saber.
+
+Sin esta regla, cada recordatorio y cada nota entraban además como recuerdo
+difuso: se duplicaban, perdían la hora exacta y contaminaban las respuestas. Un
+caso real: de *"recuérdame revisar mi claude"* Mem0 guardó *"El usuario programó
+un recordatorio para revisar su **horno** Claude"*. Y como el modelo veía en su
+contexto que el recordatorio "ya estaba", dejaba de llamar a la herramienta.
+
+Corolario: la extracción se equivoca lo bastante como para necesitar limpieza.
+`GET /api/memoria` lista los recuerdos con su id y `DELETE /api/memoria/{id}`
+borra los inventados.
+
+## Notas: ni memoria ni conocimiento
+
+Una **nota** ("anota que el wifi del taller es TALLER2024") no es ninguna de las
+dos cosas de este documento, y por eso tiene su propio almacén
+(`backend/app/notes.py`, SQLite + FTS5):
+
+| | Memoria | Conocimiento (RAG) | **Notas** |
+|---|---|---|---|
+| Origen | inferido de conversaciones | documentos que el usuario sube | el usuario la dicta |
+| ¿Se resume? | sí, y se fusiona | sí, se trocea | **no, literal** |
+| ¿Se descarta sola? | sí (importancia) | no | **no** |
+| Recuperación | semántica | semántica | **por palabras** |
+| Coste | embeddings + LLM | embeddings | **cero** |
+
+La pregunta que se le hace a una nota ("¿qué anoté del coche?") es de palabras,
+no de parecido semántico: FTS5 la responde exacta, sin gastar una llamada de
+embeddings ni un byte de RAM extra. Meterlas en Qdrant habría sido responder a
+la pregunta equivocada y pagar por ello. Mismo razonamiento que los
+recordatorios en `db.py`.
+
 ## Actualización y conflictos
 
 La memoria **evoluciona**, no duplica. Si antes "usaba Java" y ahora "usa Python", se marca Java como experiencia previa y Python como actual. Ante conflictos (ej. cambio de ciudad): mantener historial, marcar lo antiguo, actualizar el estado actual.

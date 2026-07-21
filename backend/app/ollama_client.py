@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 
 import httpx
 
-from . import config, reminders, websearch
+from . import config, notes, reminders, websearch
 
 # Herramienta que se le ofrece al modelo. Ollama pasa `tools` al modelo y qwen2.5
 # decide solo si la llama. Ver ROADMAP.md › Fase 6 y websearch.py.
@@ -95,10 +95,48 @@ CREAR_RECORDATORIO = {
     },
 }
 
+CREAR_NOTA = {
+    "type": "function",
+    "function": {
+        "name": "crear_nota",
+        "description": "Guarda información que el usuario quiere consultar después.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "texto": {
+                    "type": "string",
+                    "description": "El contenido a guardar, completo (ej. 'El wifi del taller es TALLER2024').",
+                },
+            },
+            "required": ["texto"],
+        },
+    },
+}
+
+BUSCAR_NOTAS = {
+    "type": "function",
+    "function": {
+        "name": "buscar_notas",
+        "description": "Consulta las notas que el usuario guardó antes.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "consulta": {
+                    "type": "string",
+                    "description": "Sobre qué busca (ej. 'el wifi del taller').",
+                },
+            },
+            "required": ["consulta"],
+        },
+    },
+}
+
 # Nombre -> definición. `stream_chat` recibe qué nombres están habilitados.
 HERRAMIENTAS = {
     "buscar_web": BUSCAR_WEB,
     "crear_recordatorio": CREAR_RECORDATORIO,
+    "crear_nota": CREAR_NOTA,
+    "buscar_notas": BUSCAR_NOTAS,
 }
 
 
@@ -151,9 +189,33 @@ async def _ejecutar(
                  "cuando": res.get("cuando_local"), "detalle": texto,
                  "contenido": res["mensaje"]})
 
+    if nombre == "crear_nota":
+        texto = str(args.get("texto") or "").strip() or mensaje_usuario
+        res = notes.crear(user_id, texto)
+        return ({"type": "tool_start", "tool": nombre, "detalle": texto[:80]},
+                {"type": "tool_result", "tool": nombre, "ok": res["ok"],
+                 "detalle": texto[:80], "contenido": res["mensaje"]})
+
+    if nombre == "buscar_notas":
+        consulta = str(args.get("consulta") or "").strip() or mensaje_usuario
+        encontradas = notes.buscar(user_id, consulta)
+        return ({"type": "tool_start", "tool": nombre, "detalle": consulta[:80]},
+                {"type": "tool_result", "tool": nombre, "ok": True,
+                 "encontradas": len(encontradas),
+                 "contenido": notes.formato_para_modelo(encontradas)})
+
     return ({"type": "tool_start", "tool": nombre, "detalle": ""},
             {"type": "tool_result", "tool": nombre,
              "contenido": f"La herramienta {nombre} no existe."})
+
+
+async def ejecutar(nombre: str, args: dict, user_id: str, mensaje_usuario: str = "") -> tuple[dict, dict]:
+    """Ejecuta una herramienta desde fuera (lo usa `router.py`).
+
+    Misma implementación que usa el modo con `tools`, para que las dos rutas no
+    se separen: si se arregla un caso raro aquí, se arregla en las dos.
+    """
+    return await _ejecutar(nombre, args, user_id, mensaje_usuario)
 
 
 async def stream_chat(
