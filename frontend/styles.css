@@ -1148,3 +1148,45 @@ body {
 @media (max-width: 400px) {
   .anadir-aviso .btn-suave span { display: none; }
 }
+
+/* ==========================================================================
+   iOS: nada de zoom al enfocar un campo
+   ==========================================================================
+   Safari en iPhone hace zoom automático sobre cualquier campo de formulario con
+   una letra menor de 16px, y no lo deshace al salir: te quedas con la página
+   ampliada y hay que volver a encogerla a mano. Es de las cosas que más molestan
+   de usar esto desde el móvil.
+
+   La causa aquí era `font: inherit` en los campos: hereda `--step-md` (0.95rem
+   ≈ 15.2px), que se queda a ocho décimas del umbral.
+
+   Se aplica SIEMPRE, no solo con `pointer: coarse`. El primer intento fue
+   limitarlo a punteros táctiles para no tocar el escritorio, y al medir los
+   tamaños calculados se vio que ocho campos seguían en 13.1px. Además un iPad
+   con teclado o un portátil táctil se declaran puntero fino y habrían seguido
+   haciendo zoom. 16px en un campo de escritorio no molesta a nadie; el zoom
+   forzado en el móvil sí.
+
+   Va con `!important` a propósito: cualquier regla que vuelva a bajar de 16px en
+   un campo es un fallo, no una decisión de diseño, y no debe poder ganar por
+   especificidad sin que nadie se dé cuenta.
+
+   Lo que NO se hace: tocar `maximum-scale` o `user-scalable=no` en el viewport.
+   Eso también quita el zoom, pero de paso le impide ampliar la página a quien lo
+   necesita para leer. */
+input,
+textarea,
+select,
+#input,
+.buscador input,
+.anadir-aviso input,
+.sheet-body input,
+.sheet-body textarea,
+.sheet-nota .sheet-head input {
+  font-size: 16px !important;
+}
+
+/* El título de la nota va más grande a propósito. La regla de arriba lo había
+   aplastado a 16px; 1.15rem (18.4px) está por encima del umbral de iOS, así que
+   se puede recuperar sin que vuelva el zoom. Va después para ganar por orden. */
+.sheet-nota .sheet-head input { font-size: 1.15rem !important; }
