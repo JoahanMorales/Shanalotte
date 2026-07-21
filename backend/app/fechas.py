@@ -112,7 +112,19 @@ def parsear(texto: str, ahora: datetime | None = None) -> datetime | None:
         n = _cantidad(m.group(1))
         unidad = UNIDADES.get(m.group(2))
         if n is not None and unidad:
-            return ahora + timedelta(**{unidad: n})
+            destino = ahora + timedelta(**{unidad: n})
+            # "en 5 dias a las 11" son las 11 de ese dia, no la hora a la que se
+            # pidio. Antes se tiraba la hora y el aviso caia a la hora en que
+            # hablaste con Shana: pedirle un examen "en 5 dias a las 11" a la una
+            # de la tarde avisaba a la una. Solo vale para dias y semanas —
+            # "en 3 horas a las 5" se contradice, y ahi manda el desplazamiento.
+            if unidad in ("days", "weeks"):
+                explicita = _extraer_hora(t)
+                if explicita:
+                    destino = destino.replace(
+                        hour=explicita[0], minute=explicita[1], second=0, microsecond=0
+                    )
+            return destino
 
     hora = _extraer_hora(t)
 

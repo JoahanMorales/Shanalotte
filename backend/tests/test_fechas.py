@@ -97,6 +97,40 @@ class TestHoras(unittest.TestCase):
         self.assertEqual(parsear("a las 9 de la mañana").day, 21)
 
 
+class TestDesplazamientoConHora(unittest.TestCase):
+    """«en N días a las H» tiene que respetar la H.
+
+    Se tiraba la hora y el aviso caía a la hora en que hablaste con Shana:
+    pedirle «recuérdame el examen en 5 días a las 11» a la una de la tarde
+    avisaba a la una. Lo raro es que «mañana a las 8» sí funcionaba, así que
+    parecía cosa de la hora cuando era del «en N días».
+    """
+
+    AHORA = datetime(2026, 7, 21, 13, 12)
+
+    def test_dias_con_hora(self):
+        d = fechas.parsear("en 5 días a las 11", self.AHORA)
+        self.assertEqual((d.day, d.hour, d.minute), (26, 11, 0))
+
+    def test_semanas_con_hora(self):
+        d = fechas.parsear("dentro de 2 semanas a las 8:30", self.AHORA)
+        self.assertEqual((d.day, d.hour, d.minute), (4, 8, 30))
+
+    def test_sin_hora_conserva_la_actual(self):
+        """Sin «a las», «en 2 días» sigue siendo dentro de 48 horas exactas."""
+        d = fechas.parsear("en 2 días", self.AHORA)
+        self.assertEqual((d.day, d.hour, d.minute), (23, 13, 12))
+
+    def test_horas_y_minutos_ignoran_la_hora_suelta(self):
+        """«en 3 horas a las 5» se contradice; manda el desplazamiento."""
+        d = fechas.parsear("en 3 horas a las 5", self.AHORA)
+        self.assertEqual((d.hour, d.minute), (16, 12))
+
+    def test_minutos_no_se_rompen(self):
+        d = fechas.parsear("en 10 minutos", self.AHORA)
+        self.assertEqual((d.hour, d.minute), (13, 22))
+
+
 class TestNoSeEntiende(unittest.TestCase):
     def test_devuelve_none(self):
         """Mejor None que una fecha inventada: reminders.crear lo convierte en
