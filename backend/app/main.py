@@ -52,6 +52,8 @@ async def _startup() -> None:
     # Precarga el modelo en segundo plano (no bloquea el arranque del servidor).
     asyncio.create_task(ollama_client.warmup())
     db.inicializar()
+    if config.NOTAS:
+        notes.rellenar_titulos()
     if config.RECORDATORIOS:
         asyncio.create_task(reminders.bucle())
 
@@ -76,6 +78,15 @@ async def get_recordatorios() -> list[dict[str, Any]]:
     return reminders.listar(config.MEMORY_USER_ID)
 
 
+@app.patch("/api/recordatorios/{grupo}")
+async def patch_recordatorio(grupo: str, cambio: dict[str, Any]) -> dict[str, Any]:
+    """Activa o silencia un evento entero sin borrarlo."""
+    activo = bool(cambio.get("activo", True))
+    if not reminders.activar(config.MEMORY_USER_ID, grupo, activo):
+        raise HTTPException(status_code=404, detail="No existe ese recordatorio.")
+    return {"ok": True, "activo": activo}
+
+
 @app.delete("/api/recordatorios/{grupo}")
 async def delete_recordatorio(grupo: str) -> dict[str, Any]:
     """Cancela un evento con todos sus avisos."""
@@ -85,12 +96,50 @@ async def delete_recordatorio(grupo: str) -> dict[str, Any]:
     return {"ok": True, "avisos_cancelados": quitados}
 
 
+class NotaEntrada(BaseModel):
+    titulo: str = ""
+    texto: str
+
+
 @app.get("/api/notas")
 async def get_notas(q: str = "") -> list[dict[str, Any]]:
-    """Notas del usuario. Con `?q=` busca; sin nada, devuelve las últimas."""
+    """Notas del usuario. Con `?q=` busca; sin nada, devuelve todas."""
     if q.strip():
         return notes.buscar(config.MEMORY_USER_ID, q, limite=50)
-    return notes.listar(config.MEMORY_USER_ID, limite=50)
+    return notes.listar(config.MEMORY_USER_ID)
+
+
+@app.post("/api/notas")
+async def post_nota(nota: NotaEntrada) -> dict[str, Any]:
+    res = notes.crear(config.MEMORY_USER_ID, nota.texto, nota.titulo)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    return notes.obtener(config.MEMORY_USER_ID, res["id"]) or res
+
+
+@app.get("/api/notas/grafo")
+async def get_grafo() -> dict[str, Any]:
+    """Nodos y aristas para la vista de grafo. Antes que /{nota_id}: si no,
+    FastAPI intentaría interpretar "grafo" como un id y devolvería un 422."""
+    return notes.grafo(config.MEMORY_USER_ID)
+
+
+@app.get("/api/notas/{nota_id}")
+async def get_nota(nota_id: int) -> dict[str, Any]:
+    nota = notes.obtener(config.MEMORY_USER_ID, nota_id)
+    if nota is None:
+        raise HTTPException(status_code=404, detail="No existe esa nota.")
+    return nota
+
+
+@app.put("/api/notas/{nota_id}")
+async def put_nota(nota_id: int, nota: NotaEntrada) -> dict[str, Any]:
+    actualizada = notes.actualizar(
+        config.MEMORY_USER_ID, nota_id, nota.titulo, nota.texto
+    )
+    if actualizada is None:
+        raise HTTPException(status_code=404, detail="No existe esa nota.")
+    return actualizada
 
 
 @app.delete("/api/notas/{nota_id}")

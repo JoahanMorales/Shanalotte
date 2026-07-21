@@ -644,3 +644,316 @@ body {
   }
   .chat { scroll-behavior: auto; }
 }
+
+/* ---------- Pestañas ---------- */
+
+/* Iconos + texto, y no solo iconos: "Grafo" y "Notas" con pictograma se
+   confunden, y esta app se usa a diario desde el móvil. En pantallas estrechas
+   el texto se encoge pero no desaparece. */
+.tabs {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0 0.6rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+.tabs::-webkit-scrollbar { display: none; }
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.7rem 0.75rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--step-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+}
+.tab:hover { color: var(--text); }
+.tab.is-active { color: var(--violet); border-bottom-color: var(--violet); }
+.tab .icon { width: 17px; height: 17px; }
+
+/* ---------- Vistas (notas, recordatorios, grafo) ---------- */
+
+.vista {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1rem 0.9rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.vista > * { width: 100%; max-width: var(--maxw); margin-inline: auto; }
+
+.vista-head { display: flex; gap: 0.5rem; align-items: center; }
+
+.buscador {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.buscador:focus-within { border-color: var(--violet); }
+.buscador .icon { width: 17px; height: 17px; color: var(--muted); flex: none; }
+.buscador input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--step-sm);
+  outline: none;
+}
+
+.lista { display: flex; flex-direction: column; gap: 0.6rem; }
+
+.vacio {
+  color: var(--muted);
+  font-size: var(--step-sm);
+  text-align: center;
+  padding: 2.5rem 1rem;
+  margin: 0;
+}
+
+/* ---------- Tarjeta de nota ---------- */
+
+.tarjeta {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 0.8rem 0.9rem;
+  cursor: pointer;
+  transition: border-color 0.15s, transform 0.1s;
+}
+.tarjeta:hover { border-color: var(--violet); }
+.tarjeta:active { transform: scale(0.995); }
+.tarjeta h3 {
+  margin: 0 0 0.3rem;
+  font-size: var(--step-md);
+  font-weight: 600;
+  /* El título es de una sola línea: si se desborda, se corta con puntos. Con
+     títulos generados por el modelo, alguno sale largo. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tarjeta .cuerpo {
+  margin: 0 0 0.45rem;
+  color: var(--muted);
+  font-size: var(--step-sm);
+  /* `break-word` y no `anywhere`: con `anywhere` una palabra normal se partía
+     por la mitad ("Bus/cando"). */
+  overflow-wrap: break-word;
+}
+.tarjeta .meta { color: var(--muted); font-size: var(--step-xs); }
+
+/* Enlace [[ ]] entre notas */
+.wikilink {
+  color: var(--violet);
+  cursor: pointer;
+  text-decoration: none;
+  border-bottom: 1px solid var(--violet-ghost);
+}
+.wikilink:hover { border-bottom-color: var(--violet); }
+
+/* ---------- Fila de recordatorio ---------- */
+
+.fila-rec {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  padding: 0.75rem 0.85rem;
+}
+.fila-rec.silenciado { opacity: 0.55; }
+.rec-info { flex: 1; min-width: 0; }
+.fila-rec h3 {
+  margin: 0 0 0.15rem;
+  font-size: var(--step-md);
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+.fila-rec .meta { color: var(--muted); font-size: var(--step-xs); }
+.fila-rec .borrar { color: var(--muted); flex: none; }
+.fila-rec .borrar:hover { color: var(--danger); background: var(--danger-ghost); }
+
+/* Interruptor. Sin `appearance:none` sobre un checkbox: un botón con
+   role="switch" se estiliza igual en los tres navegadores y no arrastra el
+   estilo nativo de iOS. */
+.switch {
+  flex: none;
+  width: 40px;
+  height: 23px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  cursor: pointer;
+  position: relative;
+  transition: background 0.18s, border-color 0.18s;
+}
+.switch .bola {
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 17px; height: 17px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.18s, background 0.18s;
+}
+.switch.on { background: var(--violet-ghost); border-color: var(--violet); }
+.switch.on .bola { transform: translateX(17px); background: var(--violet); }
+
+/* ---------- Editor de nota ---------- */
+
+.sheet-nota .sheet-head input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--step-lg);
+  font-weight: 600;
+  outline: none;
+}
+.sheet-nota .sheet-head input::placeholder { color: var(--muted); font-weight: 400; }
+
+#nota-texto {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 180px;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--step-sm);
+  line-height: 1.65;
+  outline: none;
+}
+#nota-texto:focus { border-color: var(--violet); }
+
+.enlaces-bloque { margin-top: 0.9rem; }
+.enlaces-bloque h3 {
+  margin: 0 0 0.4rem;
+  font-size: var(--step-xs);
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.chip {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--step-xs);
+  cursor: pointer;
+}
+.chip:hover { border-color: var(--violet); color: var(--violet); }
+/* Enlace a una nota que aún no existe: se ve que es un hueco, no un error. */
+.chip.fantasma { border-style: dashed; color: var(--muted); }
+.chip.fantasma em { font-style: normal; opacity: 0.7; }
+
+.btn-peligro {
+  padding: 0.5rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: none;
+  color: var(--danger);
+  font: inherit;
+  font-size: var(--step-sm);
+  cursor: pointer;
+  margin-right: auto;
+}
+.btn-peligro:hover { background: var(--danger-ghost); border-color: var(--danger); }
+
+/* ---------- Grafo ---------- */
+
+.vista-grafo { padding: 0; overflow: hidden; }
+.vista-grafo > * { max-width: none; }
+.grafo-wrap { position: relative; flex: 1; display: flex; min-height: 0; }
+#grafo { flex: 1; width: 100%; height: 100%; touch-action: pan-x pan-y; }
+
+.arista { stroke: var(--line); stroke-width: 1.2; }
+
+.nodo { cursor: pointer; }
+.nodo circle {
+  fill: var(--violet);
+  stroke: var(--ink);
+  stroke-width: 2;
+  transition: fill 0.15s;
+}
+.nodo text {
+  fill: var(--muted);
+  font-size: 11px;
+  font-family: system-ui, sans-serif;
+  pointer-events: none;
+}
+.nodo:hover circle { fill: var(--violet-deep); }
+.nodo:hover text { fill: var(--text); }
+/* Nodo fantasma: enlazado desde alguna nota pero todavía sin escribir. */
+.nodo.fantasma circle {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+}
+.nodo.fantasma { cursor: default; }
+
+.grafo-vacio {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin: 0;
+  padding: 2rem;
+  color: var(--muted);
+  font-size: var(--step-sm);
+  pointer-events: none;
+}
+.grafo-vacio code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  background: var(--raised);
+  padding: 0.1rem 0.35rem;
+  border-radius: var(--r-sm);
+}
+
+@media (max-width: 480px) {
+  .tab span { font-size: var(--step-xs); }
+  .tab { padding: 0.65rem 0.55rem; }
+}
+
+/* Halo del color del fondo alrededor del texto del grafo. Sin esto, dos
+   etiquetas que se cruzan se vuelven ilegibles las dos — pasaba en el móvil,
+   donde hay menos sitio. `paint-order` dibuja el borde por debajo del relleno. */
+.nodo text {
+  paint-order: stroke fill;
+  stroke: var(--ink);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}

@@ -78,14 +78,15 @@ En "cuando" copia las palabras del usuario tal cual, en español, sin traducir n
 reformular: si dijo "en 10 minutos" escribe "en 10 minutos", nunca "in 10 minutes"
 ni "unos minutos". No calcules fechas ni horas."""
 
-_PROMPT_NOTA = """Extrae el contenido que el usuario quiere guardar y devuelve SOLO un JSON.
+_PROMPT_NOTA = """Extrae la nota que el usuario quiere guardar y devuelve SOLO un JSON.
 
 Ejemplo:
 Usuario: "anota que el wifi del taller es TALLER2024"
-Respuesta: {"texto": "El wifi del taller es TALLER2024"}
+Respuesta: {"titulo": "Wifi del taller", "texto": "El wifi del taller es TALLER2024"}
 
-Guarda el dato completo, sin resumirlo ni quitarle detalles (números, nombres,
-contraseñas). Quita solo la orden ("anota", "apunta")."""
+En "texto" guarda el dato completo, sin resumirlo ni quitarle detalles (números,
+nombres, contraseñas). Quita solo la orden ("anota", "apunta").
+En "titulo" pon un nombre corto, de 2 a 5 palabras, que diga de qué trata."""
 
 _PROMPT_BUSQUEDA = """Extrae qué hay que buscar en internet y devuelve SOLO un JSON.
 
@@ -169,7 +170,8 @@ async def planificar(mensaje: str) -> dict | None:
             # perder una nota que el usuario dictó es peor que guardarla con la
             # orden delante.
             return {"herramienta": "crear_nota",
-                    "args": {"texto": datos.get("texto") or mensaje}}
+                    "args": {"texto": datos.get("texto") or mensaje,
+                             "titulo": datos.get("titulo") or ""}}
 
         if intencion == BUSCAR:
             datos = await _extraer(_PROMPT_BUSQUEDA, mensaje)

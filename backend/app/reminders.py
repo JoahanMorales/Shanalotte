@@ -314,7 +314,7 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
     son cinco filas, pero para el usuario es una sola cosa que recordar.
     """
     sql = (
-        "SELECT id, texto, vence_en, notificado_en, grupo, aviso "
+        "SELECT id, texto, vence_en, notificado_en, grupo, aviso, activo "
         "FROM recordatorios WHERE user_id = ?"
     )
     if solo_pendientes:
@@ -324,12 +324,12 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
         filas = cx.execute(sql, (user_id,)).fetchall()
 
     eventos: dict[str, dict] = {}
-    for rid, texto, vence_en, notificado, grupo, aviso in filas:
+    for rid, texto, vence_en, notificado, grupo, aviso, activo in filas:
         clave = grupo or f"suelto-{rid}"
         ev = eventos.setdefault(clave, {
             "id": rid, "texto": texto, "vence_en": vence_en,
             "notificado_en": notificado, "grupo": grupo, "avisos_pendientes": 0,
-            "proximo_aviso": vence_en,
+            "proximo_aviso": vence_en, "activo": bool(activo),
         })
         ev["avisos_pendientes"] += 1
         # La hora del evento es la del aviso "ahora"; el resto son previos.
@@ -339,6 +339,21 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
             ev["proximo_aviso"] = vence_en
 
     return sorted(eventos.values(), key=lambda e: e["vence_en"])
+
+
+def activar(user_id: str, grupo: str, activo: bool) -> int:
+    """Silencia o reactiva un evento entero sin borrarlo.
+
+    Desactivar no borra: el evento sigue en la lista, con sus fechas, y se puede
+    volver a encender. Borrar es otra cosa y tiene su propia función.
+    """
+    with db.conectar() as cx:
+        cur = cx.execute(
+            "UPDATE recordatorios SET activo = ? WHERE user_id = ? AND grupo = ?",
+            (1 if activo else 0, user_id, grupo),
+        )
+    log.info("Recordatorio %s -> %s", grupo[:8], "activo" if activo else "silenciado")
+    return cur.rowcount
 
 
 def cancelar(user_id: str, grupo: str) -> int:
@@ -364,7 +379,7 @@ def sin_avisar_en_chat(user_id: str) -> list[dict]:
         filas = cx.execute(
             "SELECT id, texto, vence_en FROM recordatorios "
             "WHERE user_id = ? AND vence_en <= ? AND visto_en IS NULL "
-            "AND (aviso IS NULL OR aviso = 'ahora') "
+            "AND (aviso IS NULL OR aviso = 'ahora') AND activo = 1 "
             "ORDER BY vence_en",
             (user_id, _ahora().isoformat()),
         ).fetchall()
@@ -402,7 +417,8 @@ async def _revisar_una_vez() -> None:
     with db.conectar() as cx:
         filas = cx.execute(
             "SELECT id, texto, aviso, vence_en FROM recordatorios "
-            "WHERE vence_en <= ? AND notificado_en IS NULL ORDER BY vence_en",
+            "WHERE vence_en <= ? AND notificado_en IS NULL AND activo = 1 "
+            "ORDER BY vence_en",
             (_ahora().isoformat(),),
         ).fetchall()
 

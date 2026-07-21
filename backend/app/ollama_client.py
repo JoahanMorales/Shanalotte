@@ -107,6 +107,10 @@ CREAR_NOTA = {
                     "type": "string",
                     "description": "El contenido a guardar, completo (ej. 'El wifi del taller es TALLER2024').",
                 },
+                "titulo": {
+                    "type": "string",
+                    "description": "Nombre corto de la nota (ej. 'Wifi del taller').",
+                },
             },
             "required": ["texto"],
         },
@@ -192,10 +196,11 @@ async def _ejecutar(
 
     if nombre == "crear_nota":
         texto = str(args.get("texto") or "").strip() or mensaje_usuario
-        res = notes.crear(user_id, texto)
+        res = notes.crear(user_id, texto, str(args.get("titulo") or ""))
         return ({"type": "tool_start", "tool": nombre, "detalle": texto[:80]},
                 {"type": "tool_result", "tool": nombre, "ok": res["ok"],
-                 "detalle": texto[:80], "contenido": res["mensaje"]})
+                 "detalle": res.get("titulo") or texto[:80],
+                 "nota_id": res.get("id"), "contenido": res["mensaje"]})
 
     if nombre == "buscar_notas":
         consulta = str(args.get("consulta") or "").strip() or mensaje_usuario

@@ -32,34 +32,64 @@ CREATE TABLE IF NOT EXISTS suscripciones (
 );
 
 CREATE TABLE IF NOT EXISTS notas (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id   TEXT NOT NULL,
-    texto     TEXT NOT NULL,
-    creada_en TEXT NOT NULL
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       TEXT NOT NULL,
+    titulo        TEXT NOT NULL DEFAULT '',
+    titulo_norm   TEXT NOT NULL DEFAULT '',
+    texto         TEXT NOT NULL,
+    creada_en     TEXT NOT NULL,
+    actualizada_en TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_notas_usuario ON notas (user_id, creada_en);
+-- El índice sobre `titulo_norm` NO va aquí: en una base que ya existía, esa
+-- columna la añade `_migrar`, que corre después, y el CREATE INDEX fallaría.
 
--- Índice de texto completo sobre `notas`. `content=` evita duplicar el texto:
--- FTS5 guarda solo el índice y lee el contenido de la tabla real.
--- remove_diacritics 2 hace que "camion" encuentre "camión", que es como se
--- escribe de verdad cuando dictas rápido desde el móvil.
+-- Enlaces [[nota]] entre notas, estilo Obsidian. Se guardan aparte y no se
+-- calculan al vuelo: los retroenlaces ("¿quién apunta aquí?") y el grafo
+-- necesitan preguntar por destino, y escanear el texto de todas las notas en
+-- cada consulta no escala.
+-- `destino_norm` es el título sin tildes ni mayúsculas: [[taller de ramon]]
+-- tiene que encontrar la nota "Taller de Ramón".
+-- `destino_id` es NULL si la nota enlazada aún no existe — en Obsidian eso es
+-- normal y útil: enlazas primero y creas la nota después.
+CREATE TABLE IF NOT EXISTS nota_enlaces (
+    origen_id    INTEGER NOT NULL,
+    destino_norm TEXT NOT NULL,
+    -- Tal y como se escribió dentro de [[...]]: para que un enlace a una nota
+    -- que aún no existe se muestre «Comprar herramientas» y no en minúsculas.
+    destino_titulo TEXT NOT NULL DEFAULT '',
+    destino_id   INTEGER,
+    PRIMARY KEY (origen_id, destino_norm),
+    FOREIGN KEY (origen_id) REFERENCES notas(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_enlaces_destino ON nota_enlaces (destino_norm);
+"""
+
+# El índice de texto completo se crea aparte porque, a diferencia del resto, hay
+# que rehacerlo cuando cambian sus columnas (ver `_migrar`).
+_ESQUEMA_FTS = """
+-- `content=` evita duplicar el texto: FTS5 guarda solo el índice y lee el
+-- contenido de la tabla real. remove_diacritics 2 hace que "camion" encuentre
+-- "camión", que es como se escribe de verdad cuando dictas rápido desde el móvil.
 CREATE VIRTUAL TABLE IF NOT EXISTS notas_fts USING fts5(
+    titulo,
     texto,
     content='notas',
     content_rowid='id',
     tokenize="unicode61 remove_diacritics 2"
 );
 
--- Disparadores para mantener el índice en sincronía con la tabla.
 CREATE TRIGGER IF NOT EXISTS notas_ai AFTER INSERT ON notas BEGIN
-    INSERT INTO notas_fts (rowid, texto) VALUES (new.id, new.texto);
+    INSERT INTO notas_fts (rowid, titulo, texto) VALUES (new.id, new.titulo, new.texto);
 END;
 CREATE TRIGGER IF NOT EXISTS notas_ad AFTER DELETE ON notas BEGIN
-    INSERT INTO notas_fts (notas_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
+    INSERT INTO notas_fts (notas_fts, rowid, titulo, texto)
+    VALUES ('delete', old.id, old.titulo, old.texto);
 END;
 CREATE TRIGGER IF NOT EXISTS notas_au AFTER UPDATE ON notas BEGIN
-    INSERT INTO notas_fts (notas_fts, rowid, texto) VALUES ('delete', old.id, old.texto);
-    INSERT INTO notas_fts (rowid, texto) VALUES (new.id, new.texto);
+    INSERT INTO notas_fts (notas_fts, rowid, titulo, texto)
+    VALUES ('delete', old.id, old.titulo, old.texto);
+    INSERT INTO notas_fts (rowid, titulo, texto) VALUES (new.id, new.titulo, new.texto);
 END;
 """
 
@@ -90,6 +120,15 @@ _COLUMNAS_NUEVAS = [
     ("recordatorios", "grupo", "TEXT"),
     # Cuánto faltaba cuando se programó ese aviso: "en 2 horas", "mañana".
     ("recordatorios", "aviso", "TEXT"),
+    # Desactivar un recordatorio sin borrarlo: 1 activo, 0 silenciado.
+    ("recordatorios", "activo", "INTEGER NOT NULL DEFAULT 1"),
+    # Título de la nota — necesario para poder enlazarla con [[título]].
+    ("notas", "titulo", "TEXT NOT NULL DEFAULT ''"),
+    ("notas", "actualizada_en", "TEXT"),
+    # Título sin tildes ni mayúsculas. Existe como columna porque SQLite no sabe
+    # quitar tildes: con `lower(titulo)` el enlace [[taller de ramon]] jamás
+    # encontraría la nota «Taller de Ramón». Lo mantiene notes.py.
+    ("notas", "titulo_norm", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 
@@ -98,6 +137,32 @@ def _migrar(cx) -> None:
         existentes = {f[1] for f in cx.execute(f"PRAGMA table_info({tabla})").fetchall()}
         if columna not in existentes:
             cx.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
+
+    # Ahora que las columnas existen seguro, sus índices.
+    cx.execute("CREATE INDEX IF NOT EXISTS idx_notas_titulo ON notas (titulo_norm)")
+
+    # El índice FTS pasó de indexar solo `texto` a indexar también `titulo`. Una
+    # tabla virtual no admite ALTER, así que se tira y se reconstruye — no se
+    # pierde nada, es un índice derivado de `notas`.
+    fts = cx.execute("PRAGMA table_info(notas_fts)").fetchall()
+    if fts and "titulo" not in {f[1] for f in fts}:
+        for t in ("notas_ai", "notas_ad", "notas_au"):
+            cx.execute(f"DROP TRIGGER IF EXISTS {t}")
+        cx.execute("DROP TABLE IF EXISTS notas_fts")
+
+    cx.executescript(_ESQUEMA_FTS)
+
+    # `rebuild` repuebla el índice desde la tabla real, siempre.
+    #
+    # No se intenta detectar "si hace falta": con `content=`, un
+    # `SELECT COUNT(*) FROM notas_fts` cuenta la tabla de contenido, no el
+    # índice, así que da el mismo número aunque el índice esté vacío. Con esa
+    # comprobación el índice se quedaba sin reconstruir y el primer UPDATE
+    # moría con «database disk image is malformed», porque el disparador
+    # intentaba borrar de un índice donde no había nada.
+    #
+    # Reconstruir cuesta un recorrido de la tabla y aquí son unas pocas notas.
+    cx.execute("INSERT INTO notas_fts (notas_fts) VALUES ('rebuild')")
 
 
 def inicializar() -> None:

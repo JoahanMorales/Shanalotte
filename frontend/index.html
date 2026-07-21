@@ -57,6 +57,14 @@
         <path d="M13.7 21a2 2 0 0 1-3.4 0M2 2l20 20" />
       </g>
       <g id="i-spark"><path d="M12 3l2.1 5.4L19.5 10l-5.4 2.1L12 17.5l-2.1-5.4L4.5 10l5.4-1.6z" /></g>
+      <g id="i-grafo">
+        <circle cx="5" cy="6" r="2.4" /><circle cx="18" cy="9" r="2.4" /><circle cx="10" cy="18" r="2.4" />
+        <path d="M7.2 7 15.8 8.4M16.8 11.2 11.5 15.9M8.4 16.2 6 8.4" />
+      </g>
+      <g id="i-trash">
+        <path d="M4 7h16M10 11v6M14 11v6" />
+        <path d="M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3" />
+      </g>
     </defs>
   </svg>
 
@@ -85,6 +93,21 @@
       </button>
     </div>
   </header>
+
+  <nav class="tabs" id="tabs" role="tablist">
+    <button class="tab is-active" data-vista="chat" role="tab" aria-selected="true">
+      <svg class="icon" viewBox="0 0 24 24"><use href="#i-spark" /></svg><span>Chat</span>
+    </button>
+    <button class="tab" data-vista="notas" role="tab" aria-selected="false">
+      <svg class="icon" viewBox="0 0 24 24"><use href="#i-note" /></svg><span>Notas</span>
+    </button>
+    <button class="tab" data-vista="recordatorios" role="tab" aria-selected="false">
+      <svg class="icon" viewBox="0 0 24 24"><use href="#i-bell" /></svg><span>Recordatorios</span>
+    </button>
+    <button class="tab" data-vista="grafo" role="tab" aria-selected="false">
+      <svg class="icon" viewBox="0 0 24 24"><use href="#i-grafo" /></svg><span>Grafo</span>
+    </button>
+  </nav>
 
   <main class="chat" id="chat">
     <div class="empty" id="empty">
@@ -124,6 +147,58 @@
       </button>
     </div>
   </form>
+
+  <section class="vista" id="vista-notas" hidden>
+    <div class="vista-head">
+      <div class="buscador">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-search" /></svg>
+        <input id="notas-q" type="search" placeholder="Buscar en tus notas…" autocomplete="off" />
+      </div>
+      <button class="btn-primary" id="nota-nueva">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-plus" /></svg><span>Nueva</span>
+      </button>
+    </div>
+    <div class="lista" id="notas-lista"></div>
+  </section>
+
+  <section class="vista" id="vista-recordatorios" hidden>
+    <div class="lista" id="rec-lista"></div>
+  </section>
+
+  <section class="vista vista-grafo" id="vista-grafo" hidden>
+    <div class="grafo-wrap">
+      <svg id="grafo" role="img" aria-label="Grafo de notas enlazadas"></svg>
+      <p class="grafo-vacio" id="grafo-vacio" hidden>
+        Aún no hay enlaces entre notas. Escribe <code>[[Título de otra nota]]</code>
+        dentro de una nota para conectarlas.
+      </p>
+    </div>
+  </section>
+
+  <dialog class="sheet sheet-nota" id="nota-panel">
+    <form method="dialog" class="sheet-head">
+      <input id="nota-titulo" type="text" placeholder="Título de la nota" aria-label="Título" />
+      <button class="icon-btn" value="cerrar" aria-label="Cerrar">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-close" /></svg>
+      </button>
+    </form>
+    <div class="sheet-body">
+      <textarea id="nota-texto" rows="10" placeholder="Escribe aquí. Usa [[Otra nota]] para enlazar."></textarea>
+      <div class="enlaces-bloque" id="nota-enlaces" hidden>
+        <h3>Enlaza a</h3>
+        <div class="chips" id="nota-salientes"></div>
+      </div>
+      <div class="enlaces-bloque" id="nota-retro" hidden>
+        <h3>Enlazan aquí</h3>
+        <div class="chips" id="nota-entrantes"></div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn-peligro" id="nota-borrar" type="button">Borrar</button>
+      <span id="nota-estado"></span>
+      <button class="btn-primary" id="nota-guardar" type="button">Guardar</button>
+    </div>
+  </dialog>
 
   <dialog class="sheet" id="profile-panel">
     <form method="dialog" class="sheet-head">

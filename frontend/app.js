@@ -1,5 +1,8 @@
-// Shana — interfaz de chat. Sin dependencias ni build.
+// Shana — interfaz. Sin dependencias ni build.
 import { renderMarkdown, hostOf } from "./markdown.js";
+import * as notas from "./notas.js";
+import * as recordatorios from "./recordatorios.js";
+import * as grafo from "./grafo.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -633,11 +636,78 @@ async function personalizeGreeting() {
   }
 }
 
+// ---------- Pestañas ----------
+
+// Elementos que solo tienen sentido en el chat. Se ocultan al cambiar de vista
+// en vez de dejarlos flotando sobre la lista de notas.
+const soloChat = [$("chat"), $("composer"), $("scroll-down")];
+const vistas = {
+  chat: null,
+  notas: $("vista-notas"),
+  recordatorios: $("vista-recordatorios"),
+  grafo: $("vista-grafo"),
+};
+
+// Cada vista recarga sus datos al entrar. Son consultas locales a SQLite:
+// cuestan microsegundos y evitan enseñar algo que ya cambió desde otra pestaña.
+const alEntrar = {
+  notas: () => notas.cargar($("notas-q").value),
+  recordatorios: () => recordatorios.cargar(),
+  grafo: () => grafo.cargar(),
+};
+
+let vistaActual = "chat";
+
+function cambiarVista(nombre) {
+  if (!(nombre in vistas)) return;
+  vistaActual = nombre;
+
+  for (const [clave, el] of Object.entries(vistas)) {
+    if (el) el.hidden = clave !== nombre;
+  }
+  for (const el of soloChat) {
+    if (el) el.hidden = nombre !== "chat";
+  }
+  // El botón de bajar solo aparece cuando toca; volver al chat no debe
+  // resucitarlo por su cuenta.
+  if (nombre === "chat") updateScrollBtn();
+
+  for (const tab of document.querySelectorAll(".tab")) {
+    const activa = tab.dataset.vista === nombre;
+    tab.classList.toggle("is-active", activa);
+    tab.setAttribute("aria-selected", String(activa));
+  }
+
+  if (alEntrar[nombre]) alEntrar[nombre]();
+  // La vista queda en la URL para poder recargar sin volver al chat.
+  // `window.history` explícito: en este módulo `history` es el array de la
+  // conversación, y sin el prefijo esto sería un TypeError.
+  window.history.replaceState(null, "", `#${nombre}`);
+}
+
+document.getElementById("tabs").addEventListener("click", (e) => {
+  const tab = e.target.closest(".tab");
+  if (tab) cambiarVista(tab.dataset.vista);
+});
+
+notas.iniciar(() => {
+  // Al tocar una nota cambian los enlaces, así que el grafo deja de ser válido.
+  if (vistaActual === "grafo") grafo.cargar();
+});
+recordatorios.iniciar();
+grafo.iniciar((notaId) => {
+  cambiarVista("notas");
+  notas.abrirPorId(notaId);
+});
+
 restore();
 personalizeGreeting();
 autosize();
 pintarBotonNotif();
 checkHealth(); // se reprograma sola según el resultado
+
+const vistaInicial = window.location.hash.replace("#", "");
+if (vistaInicial && vistaInicial in vistas) cambiarVista(vistaInicial);
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("sw.js").catch(() => {});
