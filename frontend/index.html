@@ -180,6 +180,43 @@
     </div>
   </section>
 
+  <dialog class="sheet" id="rec-panel">
+    <form method="dialog" class="sheet-head">
+      <h2>Recordatorio</h2>
+      <button class="icon-btn" value="cerrar" aria-label="Cerrar">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-close" /></svg>
+      </button>
+    </form>
+    <div class="sheet-body">
+      <label>Qué recordarte <input id="rec-texto" type="text" /></label>
+      <label>Cuándo
+        <input id="rec-cuando" type="text" placeholder="el viernes a las 6, 24/07 17:00…" />
+        <small class="hint" id="rec-actual"></small>
+      </label>
+
+      <div class="enlaces-bloque">
+        <h3>Avisos programados</h3>
+        <div class="avisos" id="rec-avisos"></div>
+        <div class="anadir-aviso">
+          <input id="rec-nuevo-aviso" type="text" placeholder="Añadir aviso: «2 días antes a las 9»" />
+          <button class="btn-suave" id="rec-anadir">
+            <svg class="icon" viewBox="0 0 24 24"><use href="#i-plus" /></svg><span>Añadir</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="enlaces-bloque" id="rec-nota-bloque" hidden>
+        <h3>Nota relacionada</h3>
+        <div class="chips" id="rec-nota"></div>
+      </div>
+    </div>
+    <div class="sheet-foot">
+      <button class="btn-peligro" id="rec-borrar" type="button">Borrar</button>
+      <span id="rec-estado"></span>
+      <button class="btn-primary" id="rec-guardar" type="button">Guardar</button>
+    </div>
+  </dialog>
+
   <dialog class="sheet sheet-nota" id="nota-panel">
     <form method="dialog" class="sheet-head">
       <input id="nota-titulo" type="text" placeholder="Título de la nota" aria-label="Título" />
@@ -196,6 +233,16 @@
       <div class="enlaces-bloque" id="nota-retro" hidden>
         <h3>Enlazan aquí</h3>
         <div class="chips" id="nota-entrantes"></div>
+      </div>
+      <div class="enlaces-bloque" id="nota-recordatorios-bloque">
+        <h3>Recordatorios de esta nota</h3>
+        <div class="chips" id="nota-recordatorios"></div>
+        <div class="anadir-aviso">
+          <input id="nota-cuando" type="text" placeholder="Recuérdamelo: «el viernes a las 6»" />
+          <button class="btn-suave" id="nota-recordar">
+            <svg class="icon" viewBox="0 0 24 24"><use href="#i-bell" /></svg><span>Avisar</span>
+          </button>
+        </div>
       </div>
     </div>
     <div class="sheet-foot">

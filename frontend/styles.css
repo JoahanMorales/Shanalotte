@@ -1098,3 +1098,53 @@ body {
    empezar por debajo o sus etiquetas quedan tapadas. */
 .grafo-acciones { pointer-events: none; }
 .grafo-acciones .btn-suave { pointer-events: auto; }
+
+/* --- Editor de recordatorio --- */
+
+.fila-rec { cursor: pointer; }
+
+.avisos { display: flex; flex-direction: column; gap: 0.3rem; }
+.aviso {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--ink);
+  font-size: var(--step-sm);
+}
+/* El aviso de la hora exacta es el evento: se distingue para que se vea que no
+   es un previo cualquiera y por eso no lleva botón de quitar. */
+.aviso.principal { border-color: var(--violet); background: var(--violet-ghost); }
+.aviso.sonado { opacity: 0.55; }
+.aviso .cuando { flex: 1; min-width: 0; overflow-wrap: break-word; }
+.aviso .etiqueta { color: var(--muted); font-size: var(--step-xs); white-space: nowrap; }
+.aviso .quitar { min-width: 32px; min-height: 32px; color: var(--muted); }
+.aviso .quitar:hover { color: var(--danger); background: var(--danger-ghost); }
+
+.anadir-aviso { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
+.anadir-aviso input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* menos hace que iOS haga zoom al enfocar */
+  outline: none;
+}
+.anadir-aviso input:focus { border-color: var(--violet); }
+.anadir-aviso .btn-suave { flex: none; }
+
+.sin-avisos { color: var(--muted); font-size: var(--step-xs); }
+.chip.aviso-chip { cursor: default; }
+.chip.aviso-chip:hover { border-color: var(--line); color: var(--text); }
+
+#rec-actual { display: block; margin-top: 0.25rem; color: var(--muted); font-size: var(--step-xs); }
+
+@media (max-width: 400px) {
+  .anadir-aviso .btn-suave span { display: none; }
+}

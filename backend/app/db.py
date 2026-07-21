@@ -123,6 +123,9 @@ _COLUMNAS_NUEVAS = [
     ("recordatorios", "aviso", "TEXT"),
     # Desactivar un recordatorio sin borrarlo: 1 activo, 0 silenciado.
     ("recordatorios", "activo", "INTEGER NOT NULL DEFAULT 1"),
+    # Nota a la que pertenece el evento, si nació de una. Permite saltar de la
+    # nota a sus avisos y al revés.
+    ("recordatorios", "nota_id", "INTEGER"),
     # Título de la nota — necesario para poder enlazarla con [[título]].
     ("notas", "titulo", "TEXT NOT NULL DEFAULT ''"),
     ("notas", "actualizada_en", "TEXT"),

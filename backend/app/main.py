@@ -78,6 +78,52 @@ async def get_recordatorios() -> list[dict[str, Any]]:
     return reminders.listar(config.MEMORY_USER_ID)
 
 
+class RecordatorioEdicion(BaseModel):
+    texto: str | None = None
+    cuando: str | None = None
+    nota_id: int | None = None
+
+
+class AvisoNuevo(BaseModel):
+    cuando: str
+
+
+@app.get("/api/recordatorios/{grupo}")
+async def get_recordatorio(grupo: str) -> dict[str, Any]:
+    """El evento con todos sus avisos, uno a uno."""
+    ev = reminders.obtener(config.MEMORY_USER_ID, grupo)
+    if ev is None:
+        raise HTTPException(status_code=404, detail="No existe ese recordatorio.")
+    return ev
+
+
+@app.put("/api/recordatorios/{grupo}")
+async def put_recordatorio(grupo: str, cambio: RecordatorioEdicion) -> dict[str, Any]:
+    res = reminders.editar(config.MEMORY_USER_ID, grupo, cambio.texto, cambio.cuando)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    if cambio.nota_id is not None:
+        reminders.enlazar_nota(config.MEMORY_USER_ID, grupo, cambio.nota_id or None)
+        res = {**res, **(reminders.obtener(config.MEMORY_USER_ID, grupo) or {})}
+    return res
+
+
+@app.post("/api/recordatorios/{grupo}/avisos")
+async def post_aviso(grupo: str, aviso: AvisoNuevo) -> dict[str, Any]:
+    res = reminders.anadir_aviso(config.MEMORY_USER_ID, grupo, aviso.cuando)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    return res
+
+
+@app.delete("/api/avisos/{aviso_id}")
+async def delete_aviso(aviso_id: int) -> dict[str, Any]:
+    res = reminders.borrar_aviso(config.MEMORY_USER_ID, aviso_id)
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    return res
+
+
 @app.patch("/api/recordatorios/{grupo}")
 async def patch_recordatorio(grupo: str, cambio: dict[str, Any]) -> dict[str, Any]:
     """Activa o silencia un evento entero sin borrarlo."""
@@ -130,12 +176,35 @@ async def get_grafo() -> dict[str, Any]:
     return notes.grafo(config.MEMORY_USER_ID)
 
 
+class RecordatorioDesdeNota(BaseModel):
+    cuando: str
+    texto: str = ""
+
+
 @app.get("/api/notas/{nota_id}")
 async def get_nota(nota_id: int) -> dict[str, Any]:
     nota = notes.obtener(config.MEMORY_USER_ID, nota_id)
     if nota is None:
         raise HTTPException(status_code=404, detail="No existe esa nota.")
+    # Los recordatorios que nacieron de esta nota, para verlos dentro de ella.
+    nota["recordatorios"] = reminders.por_nota(config.MEMORY_USER_ID, nota_id)
     return nota
+
+
+@app.post("/api/notas/{nota_id}/recordatorio")
+async def post_recordatorio_de_nota(
+    nota_id: int, datos: RecordatorioDesdeNota
+) -> dict[str, Any]:
+    """Programa un aviso para una nota, atado a ella."""
+    nota = notes.obtener(config.MEMORY_USER_ID, nota_id)
+    if nota is None:
+        raise HTTPException(status_code=404, detail="No existe esa nota.")
+    res = reminders.crear(
+        config.MEMORY_USER_ID, datos.texto.strip() or nota["titulo"], datos.cuando, nota_id
+    )
+    if not res["ok"]:
+        raise HTTPException(status_code=400, detail=res["mensaje"])
+    return res
 
 
 @app.put("/api/notas/{nota_id}")

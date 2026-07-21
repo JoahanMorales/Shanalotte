@@ -703,7 +703,10 @@ notas.iniciar(() => {
   // Al tocar una nota cambian los enlaces, así que el grafo deja de ser válido.
   if (vistaActual === "grafo") grafo.cargar();
 });
-recordatorios.iniciar();
+recordatorios.iniciar((notaId) => {
+  cambiarVista("notas");
+  notas.abrirPorId(notaId);
+});
 grafo.iniciar((notaId) => {
   cambiarVista("notas");
   notas.abrirPorId(notaId);
@@ -730,6 +733,15 @@ function procesarEntrada() {
     limpiarUrl();
     cambiarVista("notas");
     notas.abrirNueva(titulo, cuerpo || titulo);
+    return;
+  }
+
+  // Permite abrir un recordatorio concreto desde una notificación o un enlace.
+  const rec = p.get("recordatorio");
+  if (rec) {
+    limpiarUrl();
+    cambiarVista("recordatorios");
+    recordatorios.abrirPorGrupo(rec);
     return;
   }
 

@@ -202,7 +202,7 @@ def parsear_fecha(texto: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def crear(user_id: str, texto: str, cuando: str) -> dict:
+def crear(user_id: str, texto: str, cuando: str, nota_id: int | None = None) -> dict:
     """Crea un recordatorio. Devuelve {'ok': bool, 'mensaje': str}.
 
     Valida en el servidor a propósito: el 3b calcula fechas mal, y es mejor
@@ -282,8 +282,10 @@ def crear(user_id: str, texto: str, cuando: str) -> dict:
         for cuando, etiqueta in avisos:
             cur = cx.execute(
                 "INSERT INTO recordatorios "
-                "(user_id, texto, vence_en, creado_en, grupo, aviso) VALUES (?,?,?,?,?,?)",
-                (user_id, texto, cuando.isoformat(), ahora.isoformat(), grupo, etiqueta),
+                "(user_id, texto, vence_en, creado_en, grupo, aviso, nota_id) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (user_id, texto, cuando.isoformat(), ahora.isoformat(), grupo,
+                 etiqueta, nota_id),
             )
             if etiqueta == "ahora":
                 rid = cur.lastrowid
@@ -314,7 +316,7 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
     son cinco filas, pero para el usuario es una sola cosa que recordar.
     """
     sql = (
-        "SELECT id, texto, vence_en, notificado_en, grupo, aviso, activo "
+        "SELECT id, texto, vence_en, notificado_en, grupo, aviso, activo, nota_id "
         "FROM recordatorios WHERE user_id = ?"
     )
     if solo_pendientes:
@@ -324,12 +326,13 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
         filas = cx.execute(sql, (user_id,)).fetchall()
 
     eventos: dict[str, dict] = {}
-    for rid, texto, vence_en, notificado, grupo, aviso, activo in filas:
+    for rid, texto, vence_en, notificado, grupo, aviso, activo, nota_id in filas:
         clave = grupo or f"suelto-{rid}"
         ev = eventos.setdefault(clave, {
             "id": rid, "texto": texto, "vence_en": vence_en,
             "notificado_en": notificado, "grupo": grupo, "avisos_pendientes": 0,
             "proximo_aviso": vence_en, "activo": bool(activo),
+            "nota_id": nota_id,
         })
         ev["avisos_pendientes"] += 1
         # La hora del evento es la del aviso "ahora"; el resto son previos.
@@ -339,6 +342,164 @@ def listar(user_id: str, solo_pendientes: bool = True) -> list[dict]:
             ev["proximo_aviso"] = vence_en
 
     return sorted(eventos.values(), key=lambda e: e["vence_en"])
+
+
+def obtener(user_id: str, grupo: str) -> dict | None:
+    """Un evento con TODOS sus avisos, para poder verlos y tocarlos uno a uno.
+
+    `listar()` agrupa a propósito (un evento es una cosa para el usuario); aquí
+    se abre la caja porque es justo lo que hay que editar.
+    """
+    with db.conectar() as cx:
+        filas = cx.execute(
+            "SELECT id, texto, vence_en, aviso, notificado_en, activo, nota_id "
+            "FROM recordatorios WHERE user_id = ? AND grupo = ? ORDER BY vence_en",
+            (user_id, grupo),
+        ).fetchall()
+    if not filas:
+        return None
+
+    avisos = [
+        {
+            "id": f[0],
+            "vence_en": f[2],
+            "aviso": f[3],
+            "notificado": f[4] is not None,
+            # El aviso de la hora exacta es el evento en sí: no se puede borrar
+            # suelto, para eso está cancelar el evento entero.
+            "es_evento": f[3] in (None, "ahora"),
+        }
+        for f in filas
+    ]
+    principal = next((a for a in avisos if a["es_evento"]), avisos[-1])
+    return {
+        "grupo": grupo,
+        "texto": filas[0][1],
+        "vence_en": principal["vence_en"],
+        "activo": bool(filas[0][5]),
+        "nota_id": filas[0][6],
+        "avisos": avisos,
+    }
+
+
+def editar(user_id: str, grupo: str, texto: str | None = None,
+           cuando: str | None = None) -> dict:
+    """Cambia el texto y/o la fecha de un evento.
+
+    Si cambia la fecha se rehace la escalera entera: los avisos previos son
+    relativos al evento y dejarlos donde estaban no tendría ningún sentido. Se
+    respetan los que ya sonaron — borrarlos reescribiría el pasado.
+    """
+    actual = obtener(user_id, grupo)
+    if actual is None:
+        return {"ok": False, "mensaje": "No existe ese recordatorio."}
+
+    nuevo_texto = (texto or actual["texto"]).strip()
+    if not nuevo_texto:
+        return {"ok": False, "mensaje": "El texto no puede quedar vacío."}
+
+    if cuando is None:
+        with db.conectar() as cx:
+            cx.execute(
+                "UPDATE recordatorios SET texto = ? WHERE user_id = ? AND grupo = ?",
+                (nuevo_texto, user_id, grupo),
+            )
+        return {"ok": True, "mensaje": "Recordatorio actualizado.", **(obtener(user_id, grupo) or {})}
+
+    try:
+        vence = parsear_fecha(cuando)
+    except (ValueError, TypeError):
+        return {"ok": False, "mensaje": f"No se entiende «{cuando}» como fecha."}
+
+    ahora = _ahora()
+    if vence < ahora - timedelta(minutes=1):
+        return {"ok": False, "mensaje": f"Esa fecha ({_local(vence):%d/%m/%Y %H:%M}) ya pasó."}
+
+    with db.conectar() as cx:
+        cx.execute(
+            "DELETE FROM recordatorios WHERE user_id = ? AND grupo = ? AND notificado_en IS NULL",
+            (user_id, grupo),
+        )
+        for cuando_aviso, etiqueta in planificar_avisos(vence, ahora):
+            cx.execute(
+                "INSERT INTO recordatorios "
+                "(user_id, texto, vence_en, creado_en, grupo, aviso, activo, nota_id) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (user_id, nuevo_texto, cuando_aviso.isoformat(), ahora.isoformat(),
+                 grupo, etiqueta, 1 if actual["activo"] else 0, actual["nota_id"]),
+            )
+    log.info("Recordatorio %s reprogramado para %s", grupo[:8], _local(vence).isoformat())
+    return {"ok": True, "mensaje": f"Reprogramado para el {legible(vence)}.",
+            **(obtener(user_id, grupo) or {})}
+
+
+def anadir_aviso(user_id: str, grupo: str, cuando: str) -> dict:
+    """Añade un aviso suelto a un evento que ya existe."""
+    actual = obtener(user_id, grupo)
+    if actual is None:
+        return {"ok": False, "mensaje": "No existe ese recordatorio."}
+    try:
+        momento = parsear_fecha(cuando)
+    except (ValueError, TypeError):
+        return {"ok": False, "mensaje": f"No se entiende «{cuando}» como fecha."}
+
+    ahora = _ahora()
+    if momento < ahora:
+        return {"ok": False, "mensaje": "Ese momento ya pasó."}
+    evento = datetime.fromisoformat(actual["vence_en"])
+    if momento > evento:
+        return {"ok": False, "mensaje": "Un aviso no puede ser posterior al recordatorio."}
+
+    clave = momento.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M")
+    for a in actual["avisos"]:
+        if datetime.fromisoformat(a["vence_en"]).astimezone(timezone.utc).strftime(
+            "%Y-%m-%dT%H:%M"
+        ) == clave:
+            return {"ok": False, "mensaje": "Ya hay un aviso a esa hora."}
+
+    with db.conectar() as cx:
+        cx.execute(
+            "INSERT INTO recordatorios "
+            "(user_id, texto, vence_en, creado_en, grupo, aviso, activo, nota_id) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (user_id, actual["texto"], momento.isoformat(), ahora.isoformat(), grupo,
+             _etiqueta_restante(evento - momento), 1 if actual["activo"] else 0,
+             actual["nota_id"]),
+        )
+    return {"ok": True, "mensaje": "Aviso añadido.", **(obtener(user_id, grupo) or {})}
+
+
+def borrar_aviso(user_id: str, aviso_id: int) -> dict:
+    """Quita un aviso previo. El de la hora exacta no se puede quitar suelto."""
+    with db.conectar() as cx:
+        fila = cx.execute(
+            "SELECT grupo, aviso FROM recordatorios WHERE id = ? AND user_id = ?",
+            (aviso_id, user_id),
+        ).fetchone()
+        if fila is None:
+            return {"ok": False, "mensaje": "No existe ese aviso."}
+        if fila[1] in (None, "ahora"):
+            return {"ok": False, "mensaje": (
+                "Ese es el recordatorio en sí, no un aviso previo. "
+                "Para quitarlo, borra el recordatorio entero."
+            )}
+        cx.execute("DELETE FROM recordatorios WHERE id = ?", (aviso_id,))
+    return {"ok": True, "mensaje": "Aviso quitado.", **(obtener(user_id, fila[0]) or {})}
+
+
+def enlazar_nota(user_id: str, grupo: str, nota_id: int | None) -> bool:
+    """Ata un evento a una nota (o lo desata con None)."""
+    with db.conectar() as cx:
+        cur = cx.execute(
+            "UPDATE recordatorios SET nota_id = ? WHERE user_id = ? AND grupo = ?",
+            (nota_id, user_id, grupo),
+        )
+    return cur.rowcount > 0
+
+
+def por_nota(user_id: str, nota_id: int) -> list[dict]:
+    """Eventos atados a una nota, para enseñarlos dentro de ella."""
+    return [e for e in listar(user_id, solo_pendientes=False) if e.get("nota_id") == nota_id]
 
 
 def activar(user_id: str, grupo: str, activo: bool) -> int:

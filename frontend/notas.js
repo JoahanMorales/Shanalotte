@@ -58,6 +58,47 @@ export function iniciar(onCambio) {
     const chip = e.target.closest("[data-enlace]");
     if (chip) abrirPorTitulo(chip.dataset.enlace);
   });
+
+  $("nota-recordar").addEventListener("click", programarAviso);
+  $("nota-cuando").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); programarAviso(); }
+  });
+}
+
+// Programa un recordatorio atado a esta nota. La fecha la interpreta el
+// servidor (`fechas.py`), igual que cuando se lo pides a Shana hablando: aquí
+// tampoco hay que calcular nada en el navegador.
+async function programarAviso() {
+  if (!abierta) {
+    estado.textContent = "Guarda la nota antes de ponerle un aviso.";
+    return;
+  }
+  const campo = $("nota-cuando");
+  const cuando = campo.value.trim();
+  if (!cuando) return;
+  estado.textContent = "Programando…";
+  try {
+    const r = await fetch(`/api/notas/${abierta.id}/recordatorio`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cuando, texto: abierta.titulo }),
+    });
+    const datos = await r.json();
+    if (!r.ok) { estado.textContent = datos.detail || "No se pudo programar."; return; }
+    campo.value = "";
+    estado.textContent = datos.mensaje || "Aviso programado.";
+    await recargarAbierta();
+  } catch {
+    estado.textContent = "No se pudo programar.";
+  }
+}
+
+async function recargarAbierta() {
+  if (!abierta) return;
+  const r = await fetch(`/api/notas/${abierta.id}`);
+  if (!r.ok) return;
+  abierta = await r.json();
+  pintarEnlaces(abierta);
 }
 
 function debounce(fn, ms) {
@@ -213,6 +254,27 @@ function pintarEnlaces(nota) {
       (e) => `<button class="chip" data-enlace="${escapeHtml(e.titulo)}">${escapeHtml(e.titulo)}</button>`
     )
     .join("");
+
+  // Recordatorios que nacieron de esta nota. Solo tienen sentido en una nota ya
+  // guardada, así que en una nueva el bloque se esconde entero.
+  const recordatorios = nota.recordatorios || [];
+  const bloque = $("nota-recordatorios-bloque");
+  bloque.hidden = !nota.id;
+  $("nota-recordatorios").innerHTML = recordatorios.length
+    ? recordatorios
+        .map((r) => `<span class="chip aviso-chip">${cuandoCorto(r.vence_en)}</span>`)
+        .join("")
+    : `<span class="sin-avisos">Ninguno todavía.</span>`;
+}
+
+function cuandoCorto(iso) {
+  try {
+    return new Date(iso).toLocaleString("es", {
+      day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
 }
 
 async function guardar() {
