@@ -640,7 +640,12 @@ async function personalizeGreeting() {
 
 // Elementos que solo tienen sentido en el chat. Se ocultan al cambiar de vista
 // en vez de dejarlos flotando sobre la lista de notas.
-const soloChat = [$("chat"), $("composer"), $("scroll-down")];
+//
+// El botón de bajar NO va aquí: su visibilidad depende de si estás al final de
+// la conversación, no de la pestaña. Al meterlo en esta lista se forzaba a
+// visible cada vez que entrabas al chat y aparecía flotando sobre las
+// sugerencias sin haber nada que desplazar.
+const soloChat = [$("chat"), $("composer")];
 const vistas = {
   chat: null,
   notas: $("vista-notas"),
@@ -668,9 +673,9 @@ function cambiarVista(nombre) {
   for (const el of soloChat) {
     if (el) el.hidden = nombre !== "chat";
   }
-  // El botón de bajar solo aparece cuando toca; volver al chat no debe
-  // resucitarlo por su cuenta.
-  if (nombre === "chat") updateScrollBtn();
+  // Fuera del chat se esconde siempre; dentro, lo decide el propio scroll
+  // (ver el listener de `scrollBtn`), no el cambio de pestaña.
+  if (scrollBtn && nombre !== "chat") scrollBtn.hidden = true;
 
   for (const tab of document.querySelectorAll(".tab")) {
     const activa = tab.dataset.vista === nombre;

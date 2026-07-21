@@ -117,6 +117,12 @@ async def post_nota(nota: NotaEntrada) -> dict[str, Any]:
     return notes.obtener(config.MEMORY_USER_ID, res["id"]) or res
 
 
+@app.post("/api/notas/reenlazar")
+async def post_reenlazar() -> dict[str, Any]:
+    """Recalcula los enlaces de todas las notas (incluidos los que deduce Shana)."""
+    return {"ok": True, "enlaces": notes.reconstruir_enlaces(config.MEMORY_USER_ID)}
+
+
 @app.get("/api/notas/grafo")
 async def get_grafo() -> dict[str, Any]:
     """Nodos y aristas para la vista de grafo. Antes que /{nota_id}: si no,

@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS nota_enlaces (
     -- que aún no existe se muestre «Comprar herramientas» y no en minúsculas.
     destino_titulo TEXT NOT NULL DEFAULT '',
     destino_id   INTEGER,
+    auto         INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (origen_id, destino_norm),
     FOREIGN KEY (origen_id) REFERENCES notas(id) ON DELETE CASCADE
 );
@@ -129,6 +130,10 @@ _COLUMNAS_NUEVAS = [
     # quitar tildes: con `lower(titulo)` el enlace [[taller de ramon]] jamás
     # encontraría la nota «Taller de Ramón». Lo mantiene notes.py.
     ("notas", "titulo_norm", "TEXT NOT NULL DEFAULT ''"),
+    # 1 = el enlace lo dedujo Shana al ver el título de otra nota mencionado en
+    # el texto; 0 = lo escribió el usuario con [[...]]. Se distinguen para
+    # poder pintarlos distinto y para que un enlace explícito no se pise.
+    ("nota_enlaces", "auto", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 

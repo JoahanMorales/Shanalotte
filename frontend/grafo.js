@@ -35,6 +35,20 @@ export function iniciar(onAbrirNota) {
   window.addEventListener("resize", () => {
     if (nodos.length) dibujar();
   });
+
+  // Repasa todas las notas buscando menciones entre ellas. Hace falta para las
+  // notas escritas antes de que Shana enlazara sola, y sirve de reparación si
+  // el grafo se ve raro.
+  $("grafo-reenlazar")?.addEventListener("click", async (e) => {
+    const boton = e.currentTarget;
+    boton.disabled = true;
+    try {
+      await fetch("/api/notas/reenlazar", { method: "POST" });
+      await cargar();
+    } finally {
+      boton.disabled = false;
+    }
+  });
 }
 
 export async function cargar() {
@@ -65,14 +79,27 @@ export async function cargar() {
     };
   });
 
-  const hayEnlaces = aristas.length > 0;
-  aviso.hidden = hayEnlaces || nodos.length === 0;
+  // El aviso tiene dos formas, y confundirlas era el fallo: cuando hay notas
+  // pero todavía no hay enlaces, un cartel centrado se dibuja ENCIMA de los
+  // nodos y tapa justo lo que quieres ver. Centrado solo cuando el lienzo está
+  // vacío de verdad; si hay nodos, va como tira abajo y no estorba.
   if (!nodos.length) {
     svg.innerHTML = "";
     aviso.hidden = false;
+    aviso.classList.remove("pista");
     aviso.textContent =
-      "Todavía no tienes notas. Las notas que enlaces con [[Título]] aparecerán aquí conectadas.";
+      "Todavía no tienes notas. Cuando las tengas, aparecerán aquí conectadas entre sí.";
     return;
+  }
+
+  if (!aristas.length) {
+    aviso.hidden = false;
+    aviso.classList.add("pista");
+    aviso.textContent =
+      "Ninguna nota se menciona con otra todavía. Nombra una nota dentro de otra y Shana las conecta sola.";
+  } else {
+    aviso.hidden = true;
+    aviso.classList.remove("pista");
   }
 
   simular();
@@ -161,7 +188,9 @@ function dibujar() {
   // Los radios y el tamaño de letra NO se escalan: si se escalaran, un estirado
   // desigual dejaría los círculos ovalados y la letra deformada.
   const margenX = Math.min(80, Math.max(44, ancho * 0.14));
-  const margenSup = 30;
+  // Deja sitio al botón flotante «Reconectar» de la esquina: sin este hueco,
+  // un nodo alto queda debajo del botón y no se lee su etiqueta.
+  const margenSup = 62;
   const margenInf = 34; // más abajo: ahí va la etiqueta del nodo
   const xs = nodos.map((n) => n.x);
   const ys = nodos.map((n) => n.y);
@@ -188,8 +217,11 @@ function dibujar() {
     const a = indice.get(e.origen);
     const b = indice.get(e.destino);
     if (!a || !b) continue;
+    // Punteada si el enlace lo dedujo Shana, continua si lo escribiste tú:
+    // así se distingue de un vistazo qué parte del grafo has tejido a mano.
     partes.push(
-      `<line class="arista" x1="${px(a).toFixed(1)}" y1="${py(a).toFixed(1)}" ` +
+      `<line class="arista${e.auto ? " auto" : ""}" ` +
+        `x1="${px(a).toFixed(1)}" y1="${py(a).toFixed(1)}" ` +
         `x2="${px(b).toFixed(1)}" y2="${py(b).toFixed(1)}" />`
     );
   }

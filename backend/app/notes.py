@@ -74,9 +74,30 @@ def titulo_automatico(texto: str) -> str:
     return corte[:MAX_TITULO].strip() or "Nota sin título"
 
 
-def _sincronizar_enlaces(cx, nota_id: int, texto: str) -> None:
-    """Reescribe los enlaces salientes de una nota."""
+# Títulos más cortos que esto no se enlazan solos: "ITV" o "Ana" aparecen dentro
+# de otras palabras y en frases donde no significan la nota, y el grafo se
+# llenaría de conexiones falsas. Los enlaces explícitos [[...]] no tienen mínimo.
+MIN_TITULO_AUTO = 5
+
+
+def _sincronizar_enlaces(cx, nota_id: int, texto: str, auto: bool = True) -> None:
+    """Reescribe los enlaces salientes de una nota.
+
+    Dos fuentes: los `[[...]]` que escribió el usuario y los que deduce Shana al
+    encontrar el título de otra nota mencionado en el texto. Los explícitos se
+    insertan después para que ganen si coinciden.
+    """
     cx.execute("DELETE FROM nota_enlaces WHERE origen_id = ?", (nota_id,))
+
+    if auto:
+        for destino_id, titulo, titulo_norm in _titulos_mencionados(cx, nota_id, texto):
+            cx.execute(
+                "INSERT OR REPLACE INTO nota_enlaces "
+                "(origen_id, destino_norm, destino_titulo, destino_id, auto) "
+                "VALUES (?,?,?,?,1)",
+                (nota_id, titulo_norm, titulo, destino_id),
+            )
+
     for destino in extraer_enlaces(texto):
         norm = normalizar(destino)
         fila = cx.execute(
@@ -85,8 +106,51 @@ def _sincronizar_enlaces(cx, nota_id: int, texto: str) -> None:
         ).fetchone()
         cx.execute(
             "INSERT OR REPLACE INTO nota_enlaces "
-            "(origen_id, destino_norm, destino_titulo, destino_id) VALUES (?,?,?,?)",
+            "(origen_id, destino_norm, destino_titulo, destino_id, auto) "
+            "VALUES (?,?,?,?,0)",
             (nota_id, norm, destino, fila[0] if fila else None),
+        )
+
+
+def _titulos_mencionados(cx, nota_id: int, texto: str) -> list[tuple[int, str, str]]:
+    """Títulos de otras notas que aparecen citados en este texto."""
+    cuerpo = normalizar(_ENLACE.sub(" ", texto or ""))
+    if not cuerpo:
+        return []
+    otras = cx.execute(
+        "SELECT id, titulo, titulo_norm FROM notas WHERE id != ? AND length(titulo_norm) >= ?",
+        (nota_id, MIN_TITULO_AUTO),
+    ).fetchall()
+    encontrados = []
+    for otro_id, titulo, norm in otras:
+        # Con límites de palabra: si no, "café" enlazaría desde "cafetería" y el
+        # grafo se llena de conexiones que el usuario no reconoce como suyas.
+        if re.search(rf"(?<!\w){re.escape(norm)}(?!\w)", cuerpo):
+            encontrados.append((otro_id, titulo, norm))
+    return encontrados
+
+
+def _reenlazar_a(cx, nota_id: int, titulo: str) -> None:
+    """Enlaza hacia esta nota desde las que ya la mencionaban por su nombre.
+
+    Sin esto, el enlazado automático solo miraría hacia atrás: al escribir una
+    nota nueva se conectaría con las viejas, pero las viejas que hablaban de
+    ella seguirían sueltas. Es justo el caso normal — anotas algo y *después*
+    le dedicas su propia nota.
+    """
+    norm = normalizar(titulo)
+    if len(norm) < MIN_TITULO_AUTO:
+        return
+    for otro_id, texto in cx.execute(
+        "SELECT id, texto FROM notas WHERE id != ?", (nota_id,)
+    ).fetchall():
+        cuerpo = normalizar(_ENLACE.sub(" ", texto or ""))
+        if not re.search(rf"(?<!\w){re.escape(norm)}(?!\w)", cuerpo):
+            continue
+        cx.execute(
+            "INSERT OR IGNORE INTO nota_enlaces "
+            "(origen_id, destino_norm, destino_titulo, destino_id, auto) VALUES (?,?,?,?,1)",
+            (otro_id, norm, titulo, nota_id),
         )
 
 
@@ -157,6 +221,7 @@ def crear(user_id: str, texto: str, titulo: str = "") -> dict:
         nid = cur.lastrowid
         _sincronizar_enlaces(cx, nid, texto)
         _reconectar_huerfanos(cx, nid, titulo)
+        _reenlazar_a(cx, nid, titulo)
 
     log.info("Nota #%s guardada: %s", nid, titulo)
     return {"ok": True, "id": nid, "titulo": titulo, "mensaje": f"Nota guardada: «{titulo}»."}
@@ -177,6 +242,7 @@ def actualizar(user_id: str, nota_id: int, titulo: str, texto: str) -> dict | No
             return None
         _sincronizar_enlaces(cx, nota_id, texto)
         _reconectar_huerfanos(cx, nota_id, titulo)
+        _reenlazar_a(cx, nota_id, titulo)
     return obtener(user_id, nota_id)
 
 
@@ -205,23 +271,24 @@ def obtener(user_id: str, nota_id: int) -> dict | None:
 
 def _salientes(cx, nota_id: int) -> list[dict]:
     filas = cx.execute(
-        "SELECT e.destino_titulo, e.destino_id, n.titulo, e.destino_norm FROM nota_enlaces e "
+        "SELECT e.destino_titulo, e.destino_id, n.titulo, e.destino_norm, e.auto FROM nota_enlaces e "
         "LEFT JOIN notas n ON n.id = e.destino_id WHERE e.origen_id = ?",
         (nota_id,),
     ).fetchall()
     return [
-        {"titulo": f[2] or f[0] or f[3], "id": f[1], "existe": f[1] is not None}
+        {"titulo": f[2] or f[0] or f[3], "id": f[1], "existe": f[1] is not None,
+         "auto": bool(f[4])}
         for f in filas
     ]
 
 
 def _entrantes(cx, titulo: str, user_id: str) -> list[dict]:
     filas = cx.execute(
-        "SELECT n.id, n.titulo FROM nota_enlaces e JOIN notas n ON n.id = e.origen_id "
+        "SELECT n.id, n.titulo, e.auto FROM nota_enlaces e JOIN notas n ON n.id = e.origen_id "
         "WHERE e.destino_norm = ? AND n.user_id = ?",
         (normalizar(titulo), user_id),
     ).fetchall()
-    return [{"id": f[0], "titulo": f[1]} for f in filas]
+    return [{"id": f[0], "titulo": f[1], "auto": bool(f[2])} for f in filas]
 
 
 # Palabras que aparecen en cualquier consulta y no discriminan nada. Sin quitarlas,
@@ -301,6 +368,25 @@ def borrar(user_id: str, nota_id: int) -> bool:
     return cur.rowcount > 0
 
 
+def reconstruir_enlaces(user_id: str) -> int:
+    """Recalcula los enlaces de todas las notas. Devuelve cuántos hay ahora.
+
+    Hace falta para las notas escritas antes de que Shana enlazara sola, y como
+    botón de reparación si el grafo se ve raro.
+    """
+    with db.conectar() as cx:
+        notas_ = cx.execute(
+            "SELECT id, titulo, texto FROM notas WHERE user_id = ?", (user_id,)
+        ).fetchall()
+        for nid, _titulo, texto in notas_:
+            _sincronizar_enlaces(cx, nid, texto)
+        for nid, titulo, _texto in notas_:
+            _reconectar_huerfanos(cx, nid, titulo)
+        total = cx.execute("SELECT COUNT(*) FROM nota_enlaces").fetchone()[0]
+    log.info("Enlaces reconstruidos: %d sobre %d notas", total, len(notas_))
+    return total
+
+
 def grafo(user_id: str) -> dict:
     """Nodos y aristas para la vista de grafo.
 
@@ -312,7 +398,7 @@ def grafo(user_id: str) -> dict:
             "SELECT id, titulo FROM notas WHERE user_id = ?", (user_id,)
         ).fetchall()
         enlaces = cx.execute(
-            "SELECT e.origen_id, e.destino_norm, e.destino_id, e.destino_titulo "
+            "SELECT e.origen_id, e.destino_norm, e.destino_id, e.destino_titulo, e.auto "
             "FROM nota_enlaces e JOIN notas n ON n.id = e.origen_id WHERE n.user_id = ?",
             (user_id,),
         ).fetchall()
@@ -321,7 +407,7 @@ def grafo(user_id: str) -> dict:
     conocidos = {normalizar(t) for _, t in notas}
     aristas = []
     fantasmas: dict[str, tuple[str, str]] = {}
-    for origen, destino_norm, destino_id, destino_titulo in enlaces:
+    for origen, destino_norm, destino_id, destino_titulo, auto in enlaces:
         if destino_id is not None:
             destino = f"n{destino_id}"
         elif destino_norm in conocidos:
@@ -330,7 +416,7 @@ def grafo(user_id: str) -> dict:
             if destino_norm not in fantasmas:
                 fantasmas[destino_norm] = (f"f{len(fantasmas)}", destino_titulo or destino_norm)
             destino = fantasmas[destino_norm][0]
-        aristas.append({"origen": f"n{origen}", "destino": destino})
+        aristas.append({"origen": f"n{origen}", "destino": destino, "auto": bool(auto)})
 
     for ident, titulo in fantasmas.values():
         nodos.append({"id": ident, "nota_id": None, "titulo": titulo, "existe": False})

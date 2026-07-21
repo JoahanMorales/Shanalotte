@@ -957,3 +957,144 @@ body {
   stroke-width: 3px;
   stroke-linejoin: round;
 }
+
+/* ==========================================================================
+   Rediseño móvil primero
+   ==========================================================================
+   La app se usa a diario desde el móvil por Tailscale. Las pestañas viven
+   ABAJO, donde llega el pulgar, y solo suben arriba cuando hay ancho de
+   escritorio. El orden lo hace `order` sobre el flex del body, sin duplicar
+   marcado.
+   Orden en móvil:    cabecera · vista · composer · pestañas
+   Orden en pantalla: cabecera · pestañas · vista · composer            */
+
+.tabs {
+  order: 4;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+  padding: 0 0.25rem;
+  padding-bottom: env(safe-area-inset-bottom);
+  justify-content: space-around;
+  overflow-x: visible;
+}
+
+.chat, .vista { order: 2; }
+.composer { order: 3; padding-bottom: 0.5rem; }
+
+.tab {
+  flex: 1;
+  flex-direction: column;
+  gap: 0.15rem;
+  /* 56px de alto: por debajo de ~44px los dedos fallan el objetivo. */
+  min-height: 56px;
+  justify-content: center;
+  padding: 0.45rem 0.2rem;
+  border-bottom: 0;
+  border-top: 2px solid transparent;
+  font-size: var(--step-xs);
+}
+.tab.is-active { border-bottom-color: transparent; border-top-color: var(--violet); }
+.tab .icon { width: 20px; height: 20px; }
+
+/* El botón de bajar iba pegado al composer; con las pestañas abajo hay que
+   subirlo o queda debajo de ellas. */
+.scroll-down { bottom: 9rem; }
+
+@media (min-width: 720px) {
+  .tabs {
+    order: 1;
+    border-top: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 0 0.6rem;
+    padding-bottom: 0;
+    justify-content: flex-start;
+  }
+  .composer { padding-bottom: max(0.7rem, env(safe-area-inset-bottom)); }
+  .tab {
+    flex: none;
+    flex-direction: row;
+    gap: 0.4rem;
+    min-height: 0;
+    padding: 0.7rem 0.75rem;
+    border-top: 2px solid transparent;
+    font-size: var(--step-sm);
+  }
+  .tab.is-active { border-top-color: transparent; border-bottom-color: var(--violet); }
+  .tab .icon { width: 17px; height: 17px; }
+  .scroll-down { bottom: 5.5rem; }
+}
+
+/* --- Vistas: más aire y objetivos más grandes en móvil --- */
+
+.vista { padding: 0.85rem 0.85rem 1.5rem; gap: 0.7rem; }
+.vista-head { position: sticky; top: 0; z-index: 3; background: var(--ink); padding-bottom: 0.15rem; }
+.buscador { padding: 0.62rem 0.8rem; }
+.buscador input { font-size: 16px; } /* 16px evita que iOS haga zoom al enfocar */
+
+.tarjeta { padding: 0.9rem; border-radius: var(--r-lg); }
+.tarjeta h3 { font-size: 1rem; }
+
+.fila-rec { padding: 0.85rem; border-radius: var(--r-lg); gap: 0.5rem; }
+/* El interruptor y la papelera necesitan área tocable aunque se vean pequeños. */
+.switch { width: 46px; height: 27px; }
+.switch .bola { width: 21px; height: 21px; }
+.switch.on .bola { transform: translateX(19px); }
+.fila-rec .borrar { min-width: 40px; min-height: 40px; }
+
+#nota-texto { min-height: 45vh; font-size: 16px; }
+.sheet-nota .sheet-head input { font-size: 1.15rem; }
+.chip { padding: 0.42rem 0.7rem; font-size: var(--step-sm); }
+
+/* --- Grafo --- */
+
+/* Enlace deducido por Shana: punteado. El que escribes con [[ ]] va continuo. */
+.arista.auto { stroke-dasharray: 4 4; opacity: 0.75; }
+
+/* Cuando YA hay nodos, el aviso no puede taparlos: pasa a ser una tira abajo,
+   no un cartel en medio. Este era el fallo reportado — el texto del centro no
+   dejaba ver algunas notas. */
+.grafo-vacio.pista {
+  inset: auto 0 0 0;
+  padding: 0.7rem 1rem;
+  background: linear-gradient(to top, var(--ink) 55%, transparent);
+  font-size: var(--step-xs);
+  line-height: 1.45;
+}
+
+.grafo-acciones {
+  position: absolute;
+  top: 0.6rem; right: 0.6rem;
+  z-index: 2;
+}
+.btn-suave {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.45rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--step-xs);
+  cursor: pointer;
+}
+.btn-suave:hover { color: var(--violet); border-color: var(--violet); }
+.btn-suave .icon { width: 15px; height: 15px; }
+
+/* --- Correcciones de responsive medidas a 320px --- */
+
+/* `flex: 1` no encoge por debajo del contenido si no se le dice: sin esto, a
+   320px el buscador empujaba el botón «Nueva» fuera de la pantalla. */
+.buscador { min-width: 0; }
+.vista-head .btn-primary { flex: none; white-space: nowrap; }
+
+/* En pantallas muy estrechas el botón se queda solo con el icono: el texto es
+   lo primero que sobra cuando no cabe todo. */
+@media (max-width: 400px) {
+  .vista-head .btn-primary span { display: none; }
+  .vista-head .btn-primary { padding-inline: 0.75rem; }
+}
+
+/* El botón «Reconectar» flota sobre el lienzo, así que los nodos tienen que
+   empezar por debajo o sus etiquetas quedan tapadas. */
+.grafo-acciones { pointer-events: none; }
+.grafo-acciones .btn-suave { pointer-events: auto; }
