@@ -206,9 +206,15 @@ def crear(user_id: str, texto: str, titulo: str = "") -> dict:
     with db.conectar() as cx:
         # Misma nota exacta ya guardada: no se duplica. El 3b a veces llama dos
         # veces seguidas con el mismo contenido.
+        #
+        # Se compara título Y texto. Comparando solo el texto, dos notas con el
+        # mismo cuerpo y distinto nombre («Llamar a Ana» y «Llamar a Bea», las
+        # dos con «llamar mañana») se fusionaban y la segunda se perdía sin
+        # avisar. Lo destapó una prueba del grafo, que veía un nodo de menos.
         ya = cx.execute(
-            "SELECT id, titulo FROM notas WHERE user_id = ? AND lower(texto) = lower(?)",
-            (user_id, texto),
+            "SELECT id, titulo FROM notas WHERE user_id = ? "
+            "AND lower(texto) = lower(?) AND titulo_norm = ?",
+            (user_id, texto, normalizar(titulo)),
         ).fetchone()
         if ya:
             return {"ok": True, "id": ya[0], "titulo": ya[1], "duplicada": True,

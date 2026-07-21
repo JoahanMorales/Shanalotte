@@ -47,14 +47,19 @@ cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 SHANA_MODEL=qwen2.5:3b .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 # -> http://localhost:8000  (health: /health, API under /api/*)
 
-python3 -m py_compile backend/app/*.py                 # quick syntax check (no test suite yet)
+python3 -m py_compile backend/app/*.py                 # comprobación rápida de sintaxis
+
+# Tests (unittest de la stdlib — sin pytest, sin dependencias nuevas)
+cd backend && .venv/bin/python -m unittest discover -s tests -t .
 ```
 
 **No cambies de modelo sin medir.** `backend/bench_modelos.py` compara candidatos sobre nuestros fallos reales. Se probaron nueve modelos (incluidos los de 2026: `qwen3.5`, `granite4.1`, `gemma4`) y **`qwen2.5:3b` se queda** — pero no por ser el mejor. El mejor es `qwen3.5:4b`: **100%** con `"think": false`, y arregla los «cuandos» ilegibles de los recordatorios. Se descarta por un límite que no sale en ningún benchmark: con 2.9 GB residentes, **Ollama lo desaloja al pedir un embedding** (`nomic-embed-text`), pese a `keep_alive: -1`, y la extracción de memoria corre tras *cada* respuesta. `qwen2.5:3b` (2.1 GB) sí convive. **El criterio en esta máquina no es el acierto, es cuánto deja libre para el resto.** Los 7B ni cargan; `gemma4` mínimo pesa 7.2 GB (es MoE — "2B activos" ≠ 2 GB de pesos). Tabla completa en `RUNBOOK.md`. La palanca que más rindió fue el *prompt*, no el modelo: acortar las descripciones de herramientas subió el acierto del 80% al 94%.
 
 **Jetson memory gotcha (8 GB unified):** loading `qwen2.5:3b` can fail with `cudaMalloc failed: out of memory` even when `free -h` shows GBs free — the unified memory is fragmented by the desktop GUI. Fix: `sudo sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches'` (and/or `sudo systemctl restart ollama`), or run headless. Swap does **not** help (GPU can't use it). Fallback models: `qwen2.5:1.5b`, `qwen2.5:0.5b` (tiny, only for pipeline testing). See `RUNBOOK.md`.
 
-The committed `docker-compose.yml` is for later containerized deploy (backend + Postgres + Redis + Qdrant); it reaches the **native** Ollama via `host.docker.internal`. There is **no test suite, linter config, or CI yet** — add them as the code grows; don't assume they exist.
+The committed `docker-compose.yml` is for later containerized deploy (backend + Postgres + Redis + Qdrant); it reaches the **native** Ollama via `host.docker.internal`. No hay linter ni CI todavía.
+
+**Hay tests** (`backend/tests/`, 66, `unittest` de la stdlib — nada de pytest, cero dependencias nuevas). Cubren lo que es determinista y lo que **ya rompió algo**: migraciones de SQLite (tiraron el backend en bucle de reinicio dos veces), `fechas.py`, la escalera de avisos y los enlaces entre notas. No cubren el LLM: para eso está `bench_modelos.py`, que es otra cosa. **Cuando arregles un fallo, escribe primero la prueba que lo reproduce** — la de la corrupción del índice FTS se validó rompiendo el código a propósito y viendo que fallaba.
 
 ### Conventions
 
