@@ -23,6 +23,11 @@ let alCambiar = () => {};
 const ENLACE = /\[\[([^\[\]|]+?)(?:\|([^\[\]]*))?\]\]/g;
 
 export function iniciar(onCambio) {
+  // Si el HTML es de una versión anterior (navegador con el index.html en
+  // caché), estos elementos no existen. Antes eso lanzaba y, por ser módulos,
+  // se llevaba por delante el chat entero. Mejor que falte la pestaña de notas
+  // a que no funcione nada.
+  if (!lista || !buscador || !panel) return;
   alCambiar = onCambio || (() => {});
 
   buscador.addEventListener("input", debounce(() => cargar(buscador.value), 200));
@@ -64,6 +69,7 @@ function debounce(fn, ms) {
 }
 
 export async function cargar(consulta = "") {
+  if (!lista) return;
   const url = consulta.trim()
     ? `/api/notas?q=${encodeURIComponent(consulta.trim())}`
     : "/api/notas";

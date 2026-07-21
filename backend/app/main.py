@@ -297,6 +297,28 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     )
 
 
+class EstaticosRevalidados(StaticFiles):
+    """Estáticos que siempre preguntan al servidor antes de reusarse.
+
+    Sin `Cache-Control` el navegador decide solo cuánto tiempo se queda con un
+    archivo, y ahí aparece el fallo peor de todos: se queda con el `index.html`
+    viejo y se baja el `app.js` nuevo. El JS busca elementos que ese HTML no
+    tiene, revienta, y como es un módulo se cae la aplicación **entera** — no
+    solo la parte nueva. Pasó, y desde fuera se ve como «no funciona nada».
+
+    `no-cache` no significa «no guardes», significa «pregunta antes de usar».
+    Con el ETag que ya se manda, la respuesta normal es un 304 sin cuerpo: por
+    Tailscale son unos pocos bytes.
+    """
+
+    def file_response(self, *args, **kwargs):
+        respuesta = super().file_response(*args, **kwargs)
+        respuesta.headers["Cache-Control"] = "no-cache"
+        return respuesta
+
+
 # El frontend estático se monta al final para no tapar las rutas /api.
 if config.FRONTEND_DIR.is_dir():
-    app.mount("/", StaticFiles(directory=str(config.FRONTEND_DIR), html=True), name="frontend")
+    app.mount(
+        "/", EstaticosRevalidados(directory=str(config.FRONTEND_DIR), html=True), name="frontend"
+    )

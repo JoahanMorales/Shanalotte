@@ -13,6 +13,9 @@ const lista = $("rec-lista");
 let eventos = [];
 
 export function iniciar() {
+  // Ver la nota en notas.js: con un index.html cacheado de una versión previa
+  // esto no existe, y sin la guarda se caía la aplicación entera.
+  if (!lista) return;
   lista.addEventListener("click", async (e) => {
     const fila = e.target.closest("[data-grupo]");
     if (!fila) return;

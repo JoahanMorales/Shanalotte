@@ -685,7 +685,11 @@ function cambiarVista(nombre) {
   window.history.replaceState(null, "", `#${nombre}`);
 }
 
-document.getElementById("tabs").addEventListener("click", (e) => {
+// Guarda por si el navegador sirve un index.html viejo desde su caché: sin
+// ella, este `addEventListener` sobre null lanzaba y, al ser un módulo, se
+// quedaba sin arrancar TODO lo de abajo (incluido el chat). Se vio como
+// «no funciona nada».
+document.getElementById("tabs")?.addEventListener("click", (e) => {
   const tab = e.target.closest(".tab");
   if (tab) cambiarVista(tab.dataset.vista);
 });

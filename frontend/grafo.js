@@ -26,6 +26,7 @@ let alAbrirNota = () => {};
 let animando = null;
 
 export function iniciar(onAbrirNota) {
+  if (!svg) return;
   alAbrirNota = onAbrirNota || (() => {});
   svg.addEventListener("click", (e) => {
     const g = e.target.closest("[data-nota]");
@@ -37,6 +38,7 @@ export function iniciar(onAbrirNota) {
 }
 
 export async function cargar() {
+  if (!svg) return;
   let datos;
   try {
     const r = await fetch("/api/notas/grafo");
