@@ -709,15 +709,94 @@ grafo.iniciar((notaId) => {
   notas.abrirPorId(notaId);
 });
 
+// ---------- Entradas desde fuera: compartir y atajos ----------
+
+// Lo que llega del menú «Compartir» del sistema (ver share_target en el
+// manifest) y de los atajos del icono. Se procesa una vez y se limpia la URL,
+// para que recargar no vuelva a crear la misma nota.
+function procesarEntrada() {
+  const p = new URLSearchParams(window.location.search);
+  const compartido = ["titulo", "texto", "enlace"].some((k) => p.get(k));
+
+  if (compartido) {
+    const titulo = (p.get("titulo") || "").trim();
+    const texto = (p.get("texto") || "").trim();
+    const enlace = (p.get("enlace") || "").trim();
+    // Muchas apps mandan la URL dentro de `text` en vez de en `url`, y otras
+    // mandan las dos; se junta lo que haya sin repetir el enlace.
+    const cuerpo = [texto, enlace && !texto.includes(enlace) ? enlace : ""]
+      .filter(Boolean)
+      .join("\n\n");
+    limpiarUrl();
+    cambiarVista("notas");
+    notas.abrirNueva(titulo, cuerpo || titulo);
+    return;
+  }
+
+  if (p.get("accion") === "nota") {
+    limpiarUrl();
+    cambiarVista("notas");
+    notas.abrirNueva("", "");
+  }
+}
+
+function limpiarUrl() {
+  window.history.replaceState(null, "", window.location.pathname);
+}
+
+// ---------- Contador en el icono ----------
+
+// El número de recordatorios ya vencidos, sobre el icono de la app. Soporte
+// irregular fuera de escritorio, así que es best-effort: si no existe, no pasa
+// nada. Nunca debe romper el arranque.
+async function actualizarInsignia() {
+  if (!("setAppBadge" in navigator)) return;
+  try {
+    const r = await fetch("/api/recordatorios");
+    const eventos = await r.json();
+    const ahora = Date.now();
+    const vencidos = eventos.filter(
+      (e) => e.activo !== false && new Date(e.vence_en).getTime() <= ahora
+    ).length;
+    if (vencidos > 0) await navigator.setAppBadge(vencidos);
+    else await navigator.clearAppBadge();
+  } catch {
+    /* sin insignia; no es crítico */
+  }
+}
+
 restore();
 personalizeGreeting();
 autosize();
 pintarBotonNotif();
 checkHealth(); // se reprograma sola según el resultado
+actualizarInsignia();
+
+// Al volver a la app puede haber vencido algo mientras estaba en segundo plano.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) actualizarInsignia();
+});
 
 const vistaInicial = window.location.hash.replace("#", "");
 if (vistaInicial && vistaInicial in vistas) cambiarVista(vistaInicial);
+procesarEntrada();
 
 if ("serviceWorker" in navigator) {
+  // ¿Había ya un service worker al cargar esta página? Se mira ANTES de
+  // registrar. Si no lo había, esta es la primera instalación y no hay ninguna
+  // versión vieja de la que huir: recargar ahí sobra, y es lo que provocaba un
+  // bucle de recargas (cada carga instalaba, tomaba el control y recargaba).
+  const habiaControlador = !!navigator.serviceWorker.controller;
+
   navigator.serviceWorker.register("sw.js").catch(() => {});
+
+  // En una actualización sí hace falta: la pestaña abierta sigue con el JS
+  // viejo, y mezclar HTML y JS de versiones distintas es exactamente lo que
+  // tumbó la app antes.
+  let recargando = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!habiaControlador || recargando) return;
+    recargando = true;
+    window.location.reload();
+  });
 }

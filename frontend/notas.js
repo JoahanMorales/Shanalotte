@@ -134,6 +134,18 @@ export async function abrirPorId(id) {
   abrir(id);
 }
 
+// Editor en blanco, con contenido ya puesto. Lo usan el menú «Compartir» del
+// sistema y el atajo «Nueva nota» del icono. No guarda solo a propósito: lo
+// compartido casi siempre necesita un título mejor que el de la página.
+export function abrirNueva(titulo = "", texto = "") {
+  if (!panel) return;
+  abrir(null);
+  campoTitulo.value = titulo;
+  campoTexto.value = texto;
+  if (titulo && texto) campoTexto.focus();
+  else campoTitulo.focus();
+}
+
 async function abrir(id) {
   estado.textContent = "";
   $("nota-borrar").hidden = id === null;

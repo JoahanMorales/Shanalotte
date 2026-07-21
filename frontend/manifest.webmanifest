@@ -13,5 +13,34 @@
       "type": "image/svg+xml",
       "purpose": "any maskable"
     }
-  ]
+  ],
+  "shortcuts": [
+    {
+      "name": "Nueva nota",
+      "short_name": "Nota",
+      "url": "/?accion=nota",
+      "description": "Escribir una nota nueva"
+    },
+    {
+      "name": "Mis notas",
+      "short_name": "Notas",
+      "url": "/#notas",
+      "description": "Ver y buscar tus notas"
+    },
+    {
+      "name": "Recordatorios",
+      "short_name": "Avisos",
+      "url": "/#recordatorios",
+      "description": "Ver tus recordatorios"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "titulo",
+      "text": "texto",
+      "url": "enlace"
+    }
+  }
 }
