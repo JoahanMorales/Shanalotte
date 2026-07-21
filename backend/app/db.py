@@ -137,6 +137,15 @@ _COLUMNAS_NUEVAS = [
     # el texto; 0 = lo escribió el usuario con [[...]]. Se distinguen para
     # poder pintarlos distinto y para que un enlace explícito no se pise.
     ("nota_enlaces", "auto", "INTEGER NOT NULL DEFAULT 0"),
+    # Qué aparato es. El endpoint no sirve para identificarlo: al reinstalar la
+    # PWA el navegador emite uno nuevo, y la fila vieja se quedaba viva haciendo
+    # que el mismo aviso sonara varias veces en el mismo teléfono (pasó: cuatro
+    # suscripciones, tres entregas de un solo recordatorio). Lo pone el cliente.
+    ("suscripciones", "dispositivo", "TEXT"),
+    # Última vez que el cliente dio señales de vida. Reinstalar borra el
+    # localStorage y con él el `dispositivo`, así que esa capa sola no basta:
+    # las suscripciones que nadie refresca se retiran por edad. Ver push.podar().
+    ("suscripciones", "vista_en", "TEXT"),
 ]
 
 
@@ -148,6 +157,11 @@ def _migrar(cx) -> None:
 
     # Ahora que las columnas existen seguro, sus índices.
     cx.execute("CREATE INDEX IF NOT EXISTS idx_notas_titulo ON notas (titulo_norm)")
+
+    # Una suscripción anterior a esta columna nunca se ha "visto"; se le da la
+    # fecha de creación para que envejezca desde ahí en vez de quedar en NULL,
+    # que la poda no sabría comparar y la dejaría viva para siempre.
+    cx.execute("UPDATE suscripciones SET vista_en = creada_en WHERE vista_en IS NULL")
 
     # El índice FTS pasó de indexar solo `texto` a indexar también `titulo`. Una
     # tabla virtual no admite ALTER, así que se tira y se reconstruye — no se

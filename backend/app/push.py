@@ -16,7 +16,7 @@ import base64
 import json
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives import serialization
 
@@ -82,17 +82,57 @@ def claves() -> dict:
     return _claves
 
 
-def guardar_suscripcion(sub: dict) -> None:
-    """Registra (o refresca) una suscripción del navegador."""
+# Cuánto aguanta una suscripción de la que no se vuelve a saber nada. Es la red
+# de seguridad para las reinstalaciones, que borran el `dispositivo`: el aparato
+# vivo se refresca cada vez que se abre la app, así que sobrevive; el fantasma
+# de una instalación anterior se cae solo. Un mes da margen a unas vacaciones
+# sin usar la app y sigue siendo mucho más corto que "para siempre".
+DIAS_CADUCIDAD = 30
+
+
+def guardar_suscripcion(sub: dict, dispositivo: str = "") -> None:
+    """Registra (o refresca) una suscripción del navegador.
+
+    `dispositivo` es un identificador que el cliente guarda en `localStorage`.
+    Sirve para lo que el endpoint no puede: saber que esta suscripción y otra
+    anterior son **el mismo aparato**. Sin él, cada reinstalación de la PWA
+    dejaba una fila más y el mismo recordatorio sonaba una vez por fila.
+    """
     endpoint = sub.get("endpoint")
     if not endpoint:
         raise ValueError("la suscripción no trae endpoint")
+    ahora = datetime.now(timezone.utc).isoformat()
     with db.conectar() as cx:
+        # Primero fuera las anteriores de este mismo aparato. Va antes del
+        # INSERT para no borrar la que estamos guardando.
+        if dispositivo:
+            cx.execute(
+                "DELETE FROM suscripciones WHERE dispositivo = ? AND endpoint <> ?",
+                (dispositivo, endpoint),
+            )
         cx.execute(
-            "INSERT INTO suscripciones (endpoint, datos, creada_en) VALUES (?,?,?) "
-            "ON CONFLICT(endpoint) DO UPDATE SET datos=excluded.datos",
-            (endpoint, json.dumps(sub), datetime.now(timezone.utc).isoformat()),
+            "INSERT INTO suscripciones (endpoint, datos, creada_en, dispositivo, vista_en) "
+            "VALUES (?,?,?,?,?) "
+            "ON CONFLICT(endpoint) DO UPDATE SET datos=excluded.datos, "
+            "dispositivo=excluded.dispositivo, vista_en=excluded.vista_en",
+            (endpoint, json.dumps(sub), ahora, dispositivo or None, ahora),
         )
+
+
+def podar(dias: int = DIAS_CADUCIDAD) -> int:
+    """Retira las suscripciones de las que no se sabe nada desde hace `dias`.
+
+    Se llama justo después de refrescar la del aparato que acaba de abrir la
+    app, nunca antes: así la viva siempre acaba de renovar su `vista_en` y no
+    puede caer en su propia poda.
+    """
+    limite = (datetime.now(timezone.utc) - timedelta(days=dias)).isoformat()
+    with db.conectar() as cx:
+        cur = cx.execute("DELETE FROM suscripciones WHERE vista_en < ?", (limite,))
+        borradas = cur.rowcount
+    if borradas:
+        log.info("Podadas %d suscripciones sin señales de vida en %d días", borradas, dias)
+    return borradas
 
 
 def _borrar_suscripcion(endpoint: str) -> None:

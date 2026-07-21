@@ -223,9 +223,23 @@ chat sigue funcionando (verás `Memoria desactivada` en el log del backend).
 curl -s -X DELETE localhost:6333/collections/shana_memoria
 ```
 
-**Los dos modelos no caben a la vez en la GPU.** `qwen2.5:3b` (2.2 GB) y
-`nomic-embed-text` (323 MB) se desalojan mutuamente, así que cada turno con
-memoria paga alguna recarga. Si ves lentitud o `cudaMalloc failed`, es esto.
+**Los dos modelos sí caben a la vez en la GPU** (medido el 21/07/2026; antes
+aquí ponía lo contrario). `ollama ps` los enseña juntos: `qwen2.5:3b` 2.1 GB +
+`nomic-embed-text` 323 MB. Esa convivencia es justo el criterio por el que se
+eligió este modelo, así que conviene comprobarla al tocar nada:
+
+```bash
+# Cargar el modelo, pedir un embedding y ver si sobrevive.
+ollama run qwen2.5:3b "hola" >/dev/null
+curl -s localhost:11434/api/embed -d '{"model":"nomic-embed-text","input":"x"}' >/dev/null
+ollama ps    # tienen que salir LOS DOS
+```
+
+Si sale uno solo, el modelo que estés probando no sirve para esta máquina por
+mucho que acierte: la extracción de memoria pide un embedding tras **cada**
+respuesta, y cada desalojo son gigas recargándose. Cuidado con confundir la
+causa: `cudaMalloc failed` con memoria de sobra libre suele ser un modelo
+**multimodal** reservando su proyector de imágenes, no falta de sitio.
 
 ## ⚠️ Docker no arranca en la Jetson (iptables)
 

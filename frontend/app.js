@@ -468,6 +468,51 @@ function pintarBotonNotif() {
   }[estado];
 }
 
+/* Identificador de este aparato, estable entre aperturas de la app.
+ *
+ * Existe porque el endpoint de la suscripción NO identifica al teléfono: al
+ * reinstalar la PWA el navegador emite uno nuevo, y el servidor no tenía forma
+ * de saber que la suscripción vieja y la nueva eran el mismo aparato, así que
+ * guardaba las dos y el mismo recordatorio sonaba dos veces. Pasó de verdad:
+ * cuatro suscripciones del mismo iPhone, tres avisos de una sola reunión.
+ *
+ * Reinstalar borra el localStorage y con él este identificador; ese caso lo
+ * recoge la poda por antigüedad del servidor (push.podar()). */
+function idDispositivo() {
+  let id = localStorage.getItem("shana_dispositivo");
+  if (!id) {
+    id = (crypto.randomUUID && crypto.randomUUID()) ||
+      String(Date.now()) + Math.random().toString(36).slice(2);
+    localStorage.setItem("shana_dispositivo", id);
+  }
+  return id;
+}
+
+async function enviarSuscripcion(sub) {
+  await fetch("/api/push/suscribir", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...sub.toJSON(), dispositivo: idDispositivo() }),
+  });
+}
+
+/* Da señales de vida al abrir la app, sin pedir permisos ni molestar.
+ *
+ * Es lo que hace que la poda del servidor pueda distinguir la suscripción viva
+ * de los fantasmas de instalaciones anteriores: esta se refresca cada vez que
+ * abres Shana, y las otras no se refrescan nunca. Silencioso a propósito — si
+ * algo falla no hay nada que contarle al usuario. */
+async function refrescarSuscripcion() {
+  try {
+    if (estadoNotificaciones() !== "granted") return;
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await enviarSuscripcion(sub);
+  } catch (err) {
+    console.debug("No se pudo refrescar la suscripción push:", err);
+  }
+}
+
 async function activarNotificaciones() {
   const estado = estadoNotificaciones();
 
@@ -505,11 +550,7 @@ async function activarNotificaciones() {
       userVisibleOnly: true, // obligatorio: no se permite push silencioso
       applicationServerKey: claveABytes(clave),
     });
-    await fetch("/api/push/suscribir", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(sub.toJSON()),
-    });
+    await enviarSuscripcion(sub);
     addNotice("Notificaciones activadas. Shana ya puede avisarte de tus recordatorios.");
   } catch (err) {
     addNotice("No se pudieron activar las notificaciones: " + err.message);
@@ -787,6 +828,7 @@ autosize();
 pintarBotonNotif();
 checkHealth(); // se reprograma sola según el resultado
 actualizarInsignia();
+refrescarSuscripcion(); // marca esta suscripción como viva; ver push.podar()
 
 // Al volver a la app puede haber vencido algo mientras estaba en segundo plano.
 document.addEventListener("visibilitychange", () => {

@@ -90,11 +90,19 @@ async def push_clave() -> dict[str, str]:
 
 
 @app.post("/api/push/suscribir")
-async def push_suscribir(sub: dict[str, Any]) -> dict[str, Any]:
+async def push_suscribir(cuerpo: dict[str, Any]) -> dict[str, Any]:
+    # `dispositivo` viaja junto a la suscripción pero no forma parte de ella: se
+    # saca antes de guardar para que lo que se le pasa a pywebpush siga siendo
+    # exactamente el objeto que dio el navegador.
+    datos = dict(cuerpo)
+    dispositivo = str(datos.pop("dispositivo", "") or "")
     try:
-        push.guardar_suscripcion(sub)
+        push.guardar_suscripcion(datos, dispositivo)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    # Podar después de guardar, nunca antes: la fila que acaba de llegar tiene
+    # `vista_en` de hace un instante y así no puede caer en su propia poda.
+    push.podar()
     return {"ok": True}
 
 
