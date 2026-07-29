@@ -51,6 +51,11 @@ ROUTER: bool = os.getenv("SHANA_ROUTER", "1").lower() not in ("0", "false", "no"
 # el servicio push solo comprueba que sea un URI válido.
 PUSH_CONTACTO: str = os.getenv("SHANA_PUSH_CONTACTO", "mailto:shana@example.com")
 
+# Token que protege `POST /api/notificar`, la puerta para que otros programas del
+# tailnet manden un aviso al teléfono (ver infrastructure/vigilante-sonido/). Si
+# se deja vacío se genera uno solo y se guarda en data/aviso_token.txt.
+AVISO_TOKEN: str = os.getenv("SHANA_AVISO_TOKEN", "")
+
 # Búsqueda web (herramienta `buscar_web`). Buscar saca la consulta del dispositivo
 # — es modo Híbrido, no Local (ver SECURITY.md). Poner SHANA_WEB_SEARCH=0 para
 # volver al modo estrictamente local, donde Shana admite lo que no sabe.

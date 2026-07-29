@@ -11,10 +11,11 @@ import asyncio
 import json
 import logging
 import re
+import secrets
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -105,6 +106,39 @@ async def push_suscribir(cuerpo: dict[str, Any]) -> dict[str, Any]:
     # `vista_en` de hace un instante y así no puede caer en su propia poda.
     push.podar()
     return {"ok": True}
+
+
+class Notificacion(BaseModel):
+    cuerpo: str
+    titulo: str = "Shana"
+    url: str = "/"
+
+
+@app.post("/api/notificar")
+async def post_notificar(
+    aviso: Notificacion, x_shana_token: str = Header(default="")
+) -> dict[str, Any]:
+    """Manda una notificación al teléfono desde otro programa del tailnet.
+
+    Es la vía para colgar de Shana servicios que solo avisan en local y no
+    tienen notificación remota propia. El primer cliente es el vigilante de
+    sonido (`infrastructure/vigilante-sonido/`), que corre en otra máquina y
+    detecta por el audio los avisos de una app que no expone nada consultable.
+
+    Se llama `notificar` y no `avisos` a propósito — aquí «aviso» ya es un
+    peldaño de la escalera de un recordatorio, y son cosas distintas.
+
+    Nada de esto pasa por el modelo ni se memoriza: es transporte puro.
+    """
+    if not secrets.compare_digest(x_shana_token, push.token_avisos()):
+        # 401 escueto: decir en qué falla el token ayuda sobre todo a quien lo
+        # está adivinando.
+        raise HTTPException(status_code=401, detail="token inválido")
+    cuerpo = aviso.cuerpo.strip()
+    if not cuerpo:
+        raise HTTPException(status_code=400, detail="cuerpo vacío")
+    entregadas = await push.notificar(aviso.titulo.strip() or "Shana", cuerpo, aviso.url)
+    return {"ok": True, "entregadas": entregadas}
 
 
 @app.get("/api/recordatorios")

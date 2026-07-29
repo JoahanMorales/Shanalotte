@@ -41,6 +41,18 @@ El **service worker cachea con red primero, caché solo como red de seguridad �
 
 **Regla de memoria: si actuó una herramienta, el turno NO se memoriza.** Lo que dice una herramienta salió de SQLite o de la web, no lo dijo el usuario sobre sí mismo. Sin esta regla, las notas y los recordatorios se duplicaban en Mem0 con las horas corrompidas (llegó a guardar *"revisar su horno Claude"* de *"revisar mi claude"*). Hay `GET/DELETE /api/memoria` para revisar y limpiar lo que la extracción se invente.
 
+**Avisos desde fuera: `POST /api/notificar`.** La vía para colgar de Shana servicios que no tienen notificación remota propia: otros programas del tailnet mandan una notificación al teléfono sin pasar por el modelo ni por la memoria — es transporte puro sobre `push.notificar()`. Va protegido por un token que `push.token_avisos()` genera solo en `data/aviso_token.txt` (mismo patrón que las claves VAPID: si no, cualquier cosa del tailnet es un altavoz). Se llama `notificar` y **no** `avisos` a propósito: aquí «aviso» ya es un peldaño de la escalera de un recordatorio, y `DELETE /api/avisos/{id}` ya existe con ese otro significado.
+
+El primer cliente es **el vigilante de sonido** (`infrastructure/vigilante-sonido/`), que corre en **otra máquina** del tailnet, no aquí. Resuelve un hueco general: apps de escritorio que solo avisan en local —un sonido y un icono en la bandeja, sin API ni webhook— en un equipo que se opera en remoto y sin altavoces, donde el aviso sencillamente no llega a nadie.
+
+**Qué detector sirve se mide, no se supone.** El script trae tres y lo normal es que solo uno valga. Con la app de referencia: `HSHELL_FLASH` (el parpadeo de la barra) **no valía** — el enganche funcionaba, se veían los eventos de otras aplicaciones, pero esa app no emitía ninguno; el **sondeo de ventanas era contraproducente** — de sus *35* ventanas (casi todas `tooltips_class32` invisibles) ninguna cambiaba al recibir un aviso, y en cambio saltaba al abrir cualquier diálogo suyo; y en disco no había pista, solo binarios. Quedó el **pico de la sesión de audio por WASAPI**: `0,30` al empezar, decayendo a `0,01` en ~2 s, con el ruido de fondo en `0,0005` — de ahí `umbralAudio: 0.02` y arrancarlo con `-SinSondeo -SinParpadeo`. **Depende de que el sonido de aviso siga activado en la app**; si se apaga, el vigilante se queda ciego sin protestar.
+
+El bucle late a **250 ms** aunque el sondeo de ventanas siga cada 2 s: el pitido dura ~2 s y con el ritmo lento se perdía entero, pero enumerar 35 ventanas cuatro veces por segundo sería tirar CPU.
+
+**Dos caminos descartados, y por qué.** (1) Escuchar en la Jetson el audio reenviado por el escritorio remoto: elegante y sin tocar la otra máquina, pero **esa conexión se cae constantemente** y al caerse se lleva el canal del aviso — fallaría justo cuando hace falta. Se vigila la fuente. (2) Escribirlo en Python: en aquella máquina **no había Python**, solo un `py.exe` huérfano (`py -0` → *No Installed Pythons Found*). Está en **PowerShell**, que viene con Windows y no pide permisos; el Win32 entra por `Add-Type` con C#, y el bucle de mensajes del enganche va en su propio hilo STA para no bloquear el sondeo. Se escribió primero en Python y se borró al descubrirlo: **no dejar las dos versiones**, que una sin ejecutar solo sirve para pudrirse.
+
+Cuatro trampas de Windows PowerShell 5.1 ya pisadas y arregladas ahí: `` `u{...} `` es sintaxis de PS 6+ y hay que usar `[char]0x1F`; `$pid` es variable automática y asignarla la pisa; 5.1 negocia TLS 1.0, así que sin fijar `Tls12` el POST al `.ts.net` falla con un error que no menciona TLS; y **el `.ps1` tiene que llevar BOM de UTF-8** — sin él, 5.1 lo lee como ANSI y todos los acentos salen como `rÃ¡faga`. Si alguna vez se reescribe el fichero desde Linux, hay que volver a ponerle el BOM. Las pruebas (`-Pruebas`) corren **en la máquina vigilada**, porque en la Jetson no hay PowerShell para ejecutarlas.
+
 Next up: Fase 3 (meetings).
 
 ### Commands
@@ -69,7 +81,7 @@ cd backend && .venv/bin/python -m unittest discover -s tests -t .
 
 The committed `docker-compose.yml` is for later containerized deploy (backend + Postgres + Redis + Qdrant); it reaches the **native** Ollama via `host.docker.internal`. No hay linter ni CI todavía.
 
-**Hay tests** (`backend/tests/`, 66, `unittest` de la stdlib — nada de pytest, cero dependencias nuevas). Cubren lo que es determinista y lo que **ya rompió algo**: migraciones de SQLite (tiraron el backend en bucle de reinicio dos veces), `fechas.py`, la escalera de avisos y los enlaces entre notas. No cubren el LLM: para eso está `bench_modelos.py`, que es otra cosa. **Cuando arregles un fallo, escribe primero la prueba que lo reproduce** — la de la corrupción del índice FTS se validó rompiendo el código a propósito y viendo que fallaba.
+**Hay tests** (`backend/tests/`, 137, `unittest` de la stdlib — nada de pytest, cero dependencias nuevas). Cubren lo que es determinista y lo que **ya rompió algo**: migraciones de SQLite (tiraron el backend en bucle de reinicio dos veces), `fechas.py`, la escalera de avisos y los enlaces entre notas. No cubren el LLM: para eso está `bench_modelos.py`, que es otra cosa. **Cuando arregles un fallo, escribe primero la prueba que lo reproduce** — la de la corrupción del índice FTS se validó rompiendo el código a propósito y viendo que fallaba.
 
 ### Conventions
 

@@ -15,6 +15,7 @@ import asyncio
 import base64
 import json
 import logging
+import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -80,6 +81,37 @@ def claves() -> dict:
     _VAPID_PATH.chmod(0o600)
     log.info("Claves VAPID generadas en %s", _VAPID_PATH)
     return _claves
+
+
+_TOKEN_PATH = config.DATA_DIR / "aviso_token.txt"
+_token: str | None = None
+
+
+def token_avisos() -> str:
+    """Token compartido que protege `POST /api/notificar`.
+
+    Ese endpoint dispara una notificación en el teléfono, así que dejarlo
+    abierto convierte a cualquier cosa del tailnet en un altavoz. Se genera
+    solo la primera vez y se guarda en `data/` — igual que las claves VAPID —
+    para que el vigilante de audio, que corre en esta misma máquina, lo lea del
+    disco sin que haya que configurar nada.
+    """
+    global _token
+    if _token is not None:
+        return _token
+    if config.AVISO_TOKEN:  # SHANA_AVISO_TOKEN manda sobre el fichero
+        _token = config.AVISO_TOKEN
+        return _token
+    if _TOKEN_PATH.exists():
+        _token = _TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if _token:
+            return _token
+    _token = secrets.token_urlsafe(32)
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _TOKEN_PATH.write_text(_token + "\n", encoding="utf-8")
+    _TOKEN_PATH.chmod(0o600)
+    log.info("Token de avisos generado en %s", _TOKEN_PATH)
+    return _token
 
 
 # Cuánto aguanta una suscripción de la que no se vuelve a saber nada. Es la red

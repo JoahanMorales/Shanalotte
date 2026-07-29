@@ -1,0 +1,7 @@
+{
+  "url": "https://TU-NODO.tu-tailnet.ts.net/api/notificar",
+  "token": "PEGA_AQUI_EL_TOKEN",
+  "proceso": "NombreDelProceso",
+  "enfriamiento": 60,
+  "umbralAudio": 0.02
+}

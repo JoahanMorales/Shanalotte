@@ -22,6 +22,10 @@ dist/
 backend/data/*
 !backend/data/.gitkeep
 
+# El vigilante lleva el token de avisos en su config
+infrastructure/vigilante-sonido/config.json
+infrastructure/vigilante-sonido/vigilante.log*
+
 # Volúmenes / modelos
 ollama/
 *.gguf
