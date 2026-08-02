@@ -46,7 +46,7 @@ if [ "$code" = "200" ]; then
   free -h | awk 'NR==2{print "libre despues: "$4}'
   echo
   echo "--- banco del router (el E2B actual saca 9/10 a 8192) ---"
-  MODELO_BANCO="$NUEVO" python3 /home/joahan/Proyectos/Shanalotte/medir_gemma.py 2>&1 \
+  MODELO_BANCO="$NUEVO" CTX_BANCO="$CTX" python3 /home/joahan/Proyectos/Shanalotte/medir_gemma.py 2>&1 \
     | grep -E 'ROUTER|TOOLS|^     '
 else
   echo "NO CABE (HTTP $code)"

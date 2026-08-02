@@ -17,6 +17,10 @@ OLLAMA = "http://127.0.0.1:11434"
 # Se puede apuntar a otro modelo sin tocar el archivo, para comparar candidatos:
 #     MODELO_BANCO=dommage/gemma4-e4b-qat python3 medir_gemma.py
 MODELO = os.getenv("MODELO_BANCO", "gemma4:e2b-it-qat")
+# Tiene que coincidir con el contexto con el que se cargó el modelo. Si no,
+# Ollama lo recarga entero en la primera petición —indexa por (modelo,
+# contexto)— y en una Jetson al límite eso es un OOM, no una recarga lenta.
+CTX = int(os.getenv("CTX_BANCO", "8192"))
 
 _src = open("/home/joahan/Proyectos/Shanalotte/backend/app/router.py").read()
 PROMPT_CLASIFICAR = re.search(
@@ -83,7 +87,7 @@ def modo_router():
                     "think": False,
                     "messages": [{"role": "system", "content": PROMPT_CLASIFICAR},
                                  {"role": "user", "content": texto}],
-                    "options": {"temperature": 0, "num_predict": 16}})
+                    "options": {"temperature": 0, "num_predict": 16, "num_ctx": CTX}})
         toks += d.get("eval_count", 0)
         c = (d.get("message", {}).get("content") or "").strip().upper()
         got = next((v for v in INTENCIONES if v in c), c[:16] or "VACIO")
@@ -103,7 +107,7 @@ def modo_tools():
                     "think": False,
                     "messages": [{"role": "user", "content": texto}],
                     "tools": HERRAMIENTAS,
-                    "options": {"temperature": 0}})
+                    "options": {"temperature": 0, "num_ctx": CTX}})
         toks += d.get("eval_count", 0)
         tc = d.get("message", {}).get("tool_calls")
         got = tc[0]["function"]["name"] if tc else "NINGUNA"
