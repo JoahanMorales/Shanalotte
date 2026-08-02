@@ -48,9 +48,19 @@ async def _stream_round(
         "messages": messages,
         "stream": True,
         "keep_alive": -1,
-        # Ver config.PENSAR: con Gemma 4 el razonamiento cuesta ~7x en tiempo
-        # sin mejorar la respuesta. Ollama lo ignora en modelos que no razonan.
-        "think": config.PENSAR,
+        # Razonar solo cuando hay herramientas.
+        #
+        # Medido con bench_modelos.py sobre gemma4:e2b, 3 repeticiones:
+        #
+        #     con tools, pensando ....... 95% acierto, 13.6s
+        #     con tools, sin pensar ..... 57% acierto,  2.9s
+        #
+        # Sin razonar deja de llamar a crear_recordatorio: no es que elija mal
+        # la herramienta, es que no llama a ninguna. Pero para redactar prosa el
+        # razonamiento no aporta nada y multiplica el tiempo por siete, así que
+        # se apaga cuando no hay herramientas — que con SHANA_ROUTER=1 es
+        # siempre, porque el router ya decidió y la llamada final va sin tools.
+        "think": True if tools else config.PENSAR,
         "options": {"num_ctx": config.NUM_CTX},
     }
     if tools:

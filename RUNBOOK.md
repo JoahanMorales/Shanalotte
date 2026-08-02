@@ -44,15 +44,87 @@ cd backend && .venv/bin/python bench_modelos.py qwen2.5:3b --repeticiones 3 --de
 
 | Modelo | Acierto | Latencia | Veredicto |
 |--------|---------|----------|-----------|
-| **`qwen2.5:3b`** | **93%** | 2.4s | **En uso.** Único que acierta *y* convive con el embedder. |
+| **`gemma4:e2b-it-qat`** | **95%** | 13.6s | **En uso.** Necesita razonar para el tool calling; sin razonar baja a 57%. Ver abajo. |
+| `qwen2.5:3b` | 93% | 2.4s | Anterior. Sigue siendo el más rápido; se cambió por precisión y memoria. |
 | `qwen3.5:4b` | **100%** | 6.1s | **El mejor, pero no cabe con la memoria.** Ver abajo. |
 | `granite4.1:3b` | 86% | 2.5s | Cabe y no es razonador, pero se salta la herramienta en «recuérdame mandarle mensaje a Víctor». |
 | `qwen3.5:2b` | 64% | 4.2s | El 2B no hereda nada del 4B: se salta la herramienta y busca en internet para «¿cómo me llamo?». |
 | `llama3.2:3b` | 57% | 3.1s | Descartado: 12/12 en los casos con herramienta, pero llama a `buscar_web` en **9 de 9** en los que no tocaba — hasta con «Hola, ¿qué tal estás?». |
 | `qwen3:4b` | — | 43s | Descartado: es un modelo razonador. 724 tokens de «pensamiento» para decir «hola»; `think=False` y `/no_think` no lo desactivan en Ollama. |
 | `gemma3:4b` | — | — | Descartado: `{"error":"gemma3:4b does not support tools"}`. Sin tool-calling no puede buscar ni crear recordatorios. |
+| `gemma4:e4b` (solo texto) | — | — | **Cabe pero no se usa.** Ver «El E4B y el proyector» abajo. |
 | `qwen2.5:7b` | — | — | **No cabe.** Pide un buffer CUDA de 4.37GB y falla con 5.9GB libres. |
 | `mistral:7b` | — | — | **No cabe.** Igual: 4.30GB, OOM con 5.9GB libres y 258Mi de caché. |
+
+## Gemma 4: cuándo razonar y cuándo no
+
+Gemma 4 razona antes de contestar. Eso se puede apagar con `think: false`, y la
+decisión **no es la misma para todas las tareas**. Medido con `bench_modelos.py`,
+3 repeticiones:
+
+| Tarea | Con razonamiento | Sin razonamiento |
+|---|---|---|
+| Tool calling | **95%**, 13.6s | **57%**, 2.9s |
+| Clasificar intención (router) | 9/10, 9.8s | **9/10, 1.3s** |
+| Extraer hechos (Mem0) | 5/5 hechos | **5/5 hechos, igual** |
+| Redactar prosa | igual | **igual, 7x más rápido** |
+
+Sin razonar, el tool calling no es que elija mal la herramienta: **no llama a
+ninguna**. Los tres casos de recordatorio devuelven `None`.
+
+Por eso `ollama_client.py` razona **solo cuando hay herramientas** en el payload.
+Con `SHANA_ROUTER=1` eso no pasa nunca —el router ya decidió y la llamada final
+va sin tools— así que en la práctica Shana corre siempre sin razonar. Si alguien
+pone `SHANA_ROUTER=0`, el razonamiento se enciende solo y el tool calling sigue
+funcionando.
+
+**Cuidado con Mem0.** Arma su payload a mano y nunca manda `think`, así que hacía
+razonar a Gemma en cada extracción: las respuestas alternaban entre 3s y 30s
+según si esa petición tocaba la memoria. Se envuelve `Client.chat` desde
+`memory.py`; no se parchea el venv para que sobreviva a un reinstall.
+
+## El contexto tiene que ser el mismo en todas partes
+
+Ollama indexa el modelo cargado por **(modelo, contexto)**. Dos clientes que
+pidan contextos distintos hacen que recargue el modelo entero entre una petición
+y otra: ~12s, o un OOM si la page cache está sucia.
+
+Pasó dos veces mientras se migraba a Gemma:
+
+1. `warmup()` cargaba sin `num_ctx` (4096) y el chat pedía 8192.
+2. Mem0 no expone `num_ctx`, así que usaba el default del servidor.
+
+El segundo no se puede arreglar desde Shana. La solución es fijar
+`OLLAMA_CONTEXT_LENGTH=8192` en el servidor
+(`infrastructure/ollama-shana.conf`): así todos los clientes coinciden sin que
+ninguno tenga que saberlo. Tiene que ser el mismo valor que `SHANA_NUM_CTX`.
+
+Ese archivo también pone `OLLAMA_KEEP_ALIVE=-1`. Con el default de 5m el modelo
+se descargaba tras un rato de silencio y la recarga siguiente arriesgaba OOM.
+
+## El E4B y el proyector
+
+El `gemma4:e4b-it-qat` oficial no cabe: 5.15GB de pesos + 0.99GB de proyector de
+visión. Pero Shana solo maneja texto, así que ese proyector es peso muerto. Se
+puede construir una variante sin él (`infrastructure/Modelfile.e4b-texto`,
+partiendo de la cuantización de `dommage/gemma4-e4b-qat`, 4.22GB de pesos):
+
+| Variante | Total | ¿Carga? | Libre después |
+|---|---|---|---|
+| E4B oficial | 6.14GB | No | — |
+| E4B de dommage | 5.21GB | No | — |
+| **E4B solo texto** | **4.2GB** | **Sí** | **160 MiB** |
+
+Y en el router saca **10/10**, mejor que el 9/10 del E2B.
+
+**Aun así no se usa.** Bajar el contexto de 8192 a 4096 solo liberó 25 MiB: el
+techo no es el KV cache, es el modelo. No hay ningún contexto que deje margen
+decente, y a 8192 murió pidiendo un buffer de 154 MiB cuando había 135. Un
+asistente que corre todo el día a 150 MiB del borde se cae con el primer pico.
+
+Señal amarilla adicional: esa cuantización comunitaria saca 5/10 en tool calling
+frente al 8/10 del E2B. No afecta con `ROUTER=1`, pero sugiere que el recorte le
+hizo daño a algo.
 
 Los 7B no son viables con el escritorio encendido, y no por poco. Ambos fallan con
 la caché recién soltada (258Mi) y 5.9GB libres pidiendo ~4.3GB. Los pesos son solo
