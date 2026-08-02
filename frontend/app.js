@@ -1079,7 +1079,13 @@ async function turnoDeLlamada() {
     if (!llamadaActiva) break;
 
     estadoLlamada("Hablando…");
-    await vozDecir(respuesta);
+    const fallo = await vozDecir(respuesta);
+    if (fallo) {
+      // Se queda en pantalla: si la voz no funciona hay que verlo, no seguir
+      // al siguiente turno como si nada.
+      estadoLlamada(`No pude hablar: ${fallo}`);
+      await new Promise((r) => setTimeout(r, 4000));
+    }
   }
 }
 
@@ -1136,7 +1142,12 @@ async function pintarAjustes() {
     nombre.title = v.voice_id;
     nombre.addEventListener("click", async () => {
       await fetch(`/api/voz/catalogo/${v.voice_id}/activar`, { method: "POST" });
-      pintarAjustes();
+      await pintarAjustes();
+      // Se prueba al momento: ElevenLabs rechaza las voces clonadas si el plan
+      // no las incluye, y sin esto no te enteras hasta estar en mitad de una
+      // llamada viendo cómo no dice nada.
+      const fallo = await vozDecir("Voz activada.");
+      if (fallo) msgFugaz(`Esta voz no funciona: ${fallo}`);
     });
     const quitar = document.createElement("button");
     quitar.type = "button";

@@ -60,16 +60,6 @@ def build_system_prompt(
         "Si no sabes algo sobre él, lo dices en vez de inventarlo."
     )
 
-    # Gemma 4 ve las imágenes perfectamente, pero si nadie se lo dice arranca
-    # negando que pueda: describe la imagen y en la misma respuesta se disculpa
-    # por no poder verla. Pasó en cuanto se activaron los adjuntos.
-    if con_imagen:
-        persona += (
-            "\n\nEl usuario te ha adjuntado una o más imágenes y SÍ puedes verlas. "
-            "Descríbelas o respóndele sobre ellas con normalidad. Nunca digas que "
-            "no tienes capacidad de ver imágenes: sí la tienes."
-        )
-
     # Sin esto el modelo no sabe en qué día vive y da por futuros hechos ya ocurridos.
     hoy = date.today().isoformat()
     if web_search:
@@ -140,9 +130,28 @@ def build_system_prompt(
         lines.append(f"- CV / trayectoria: {profile['cv']}")
 
     if not lines:
-        return persona + (
+        cuerpo = persona + (
             "\n\nTodavía no tienes información sobre el usuario. "
             "Si es relevante, invítale a completar su perfil."
         )
+    else:
+        cuerpo = persona + "\n\nInformación del usuario:\n" + "\n".join(lines)
 
-    return persona + "\n\nInformación del usuario:\n" + "\n".join(lines)
+    # Al FINAL, no al principio.
+    #
+    # Gemma 4 ve las imágenes perfectamente pero, si nadie se lo dice, arranca
+    # negando que pueda: describe la foto con detalle y en la misma respuesta
+    # se disculpa por no poder verla. Puesto al principio del prompt no bastaba
+    # — el perfil, los recuerdos y los recordatorios se apilan encima y lo
+    # entierran. Lo último que lee es lo que más pesa.
+    if con_imagen:
+        cuerpo += (
+            "\n\nIMPORTANTE: en este mensaje el usuario ha adjuntado una o más "
+            "imágenes y TÚ PUEDES VERLAS. Están delante de ti ahora mismo. "
+            "Descríbelas y responde sobre ellas con naturalidad.\n"
+            "Tienes PROHIBIDO decir que no puedes ver imágenes, que no tienes esa "
+            "capacidad, o pedirle al usuario que te las describa: sí las ves. "
+            "Empieza directamente por lo que aparece en la imagen."
+        )
+
+    return cuerpo

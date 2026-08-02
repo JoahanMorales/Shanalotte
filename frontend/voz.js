@@ -135,16 +135,26 @@ function wavBase64(muestras, sr) {
 
 // ── Hablar ──────────────────────────────────────────────────────────────────
 
-/** Reproduce el texto con la voz activa. Resuelve al terminar de sonar. */
+/** Reproduce el texto con la voz activa.
+ *
+ *  Devuelve "" si todo fue bien, o el motivo del fallo. Antes se tragaba los
+ *  errores y el modo llamada saltaba de "Pensando…" a "Escuchando…" sin decir
+ *  nada: la causa real era que ElevenLabs rechazaba la voz por el plan, y no
+ *  había forma de enterarse sin mirar los logs del servidor. */
 export async function vozDecir(texto) {
-  if (!VOZ.estado.hablar || VOZ.silenciado || !texto?.trim()) return;
+  if (VOZ.silenciado) return "";
+  if (!VOZ.estado.hablar) return "No hay voz configurada (mira Ajustes).";
+  if (!texto?.trim()) return "";
   try {
     const r = await fetch("/api/voz/hablar", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ texto }),
     });
-    if (!r.ok) return;
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      return d.detail || `El servidor respondió ${r.status}.`;
+    }
     const url = URL.createObjectURL(await r.blob());
     await new Promise((resolve) => {
       vozCallar();
@@ -157,8 +167,10 @@ export async function vozDecir(texto) {
       };
       VOZ._audio.play().catch(() => resolve());
     });
-  } catch {
-    /* que Shana no pueda hablar no debe romper el chat */
+    return "";
+  } catch (e) {
+    // Que Shana no pueda hablar nunca debe romper el chat: se informa y ya.
+    return String(e.message || e);
   }
 }
 
