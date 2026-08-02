@@ -1259,3 +1259,117 @@ select,
   border-radius: 10px;
   display: block;
 }
+
+/* ── Voz ──────────────────────────────────────────────────────────────────── */
+
+.mic.grabando { color: #e5484d; animation: latido 1.1s ease-in-out infinite; }
+.mic.pensando { opacity: .5; }
+
+@keyframes latido {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.14); }
+}
+
+/* Modo llamada: ocupa la pantalla para que desde lejos se vea en qué paso va.
+   Sin eso, los 5-10s por turno parecen que se colgó. */
+.llamada {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 2rem;
+  background: var(--bg, #14161a);
+}
+
+.llamada[hidden] { display: none; }
+
+.llamada-estado {
+  margin: 0;
+  font-size: 1.05rem;
+  opacity: .75;
+  text-align: center;
+  max-width: 22ch;
+}
+
+/* Mantener pulsado para hablar. Es un botón grande a propósito: se usa sin
+   mirar, con el teléfono en la mano. */
+.llamada-orbe {
+  width: min(210px, 55vw);
+  height: min(210px, 55vw);
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: .45;
+  cursor: pointer;
+  touch-action: none;      /* si no, arrastrar sobre el orbe hace scroll */
+  user-select: none;
+  transition: opacity .25s ease, transform .25s ease;
+}
+
+.llamada-orbe[data-estado="escuchando"] { opacity: .9; transform: scale(1.05); }
+.llamada-orbe[data-estado="hablando"]   { opacity: .7; animation: latido 1.6s ease-in-out infinite; }
+.llamada-orbe[data-estado="pensando"]   { opacity: .35; }
+
+.llamada-botones { display: flex; gap: .75rem; }
+
+.llamada-btn {
+  padding: .7rem 1.4rem;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.llamada-btn.colgar {
+  background: #e5484d;
+  border-color: #e5484d;
+  color: #fff;
+}
+
+/* ── Ajustes ──────────────────────────────────────────────────────────────── */
+
+.ajuste { margin-bottom: 2rem; }
+.ajuste h3 { margin: 0 0 .35rem; font-size: .95rem; }
+.ajuste-nota { margin: .25rem 0; font-size: .85rem; opacity: .7; }
+
+.voces { list-style: none; padding: 0; margin: .75rem 0; }
+
+.voz {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .45rem .6rem;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  margin-bottom: .4rem;
+  opacity: .55;
+}
+
+.voz.activa { opacity: 1; }
+
+.voz-nombre {
+  flex: 1;
+  text-align: left;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.voz.activa .voz-nombre::after { content: " · en uso"; opacity: .6; font-size: .82em; }
+
+.voz-quitar {
+  background: none;
+  border: 0;
+  color: inherit;
+  opacity: .6;
+  font-size: .82rem;
+  cursor: pointer;
+}
+
+.voz-nueva { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.voz-nueva input { flex: 1 1 12rem; padding: .5rem; }

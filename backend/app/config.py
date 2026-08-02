@@ -92,3 +92,34 @@ WEB_SEARCH: bool = os.getenv("SHANA_WEB_SEARCH", "1").lower() not in ("0", "fals
 # Directorio del frontend estático. Por defecto, ../frontend respecto al repo.
 _default_frontend = Path(__file__).resolve().parent.parent.parent / "frontend"
 FRONTEND_DIR: Path = Path(os.getenv("FRONTEND_DIR", str(_default_frontend)))
+
+
+# --- Voz: escuchar (Whisper local) y hablar (ElevenLabs) ---
+
+# whisper.cpp compilado para CPU. Se lanza como proceso al llegar un audio y
+# muere al terminar, así que no ocupa RAM el resto del tiempo — que en esta
+# Jetson, con el modelo de chat en 4 GB, es la única forma viable.
+_WHISPER_DIR = os.getenv("SHANA_WHISPER_DIR", "/home/joahan/Proyectos/whisper.cpp")
+WHISPER_BIN: str = os.getenv("SHANA_WHISPER_BIN", f"{_WHISPER_DIR}/build/bin/whisper-cli")
+
+# Medido en esta máquina transcribiendo 10s de audio con 6 hilos:
+#     ggml-base.bin  (148 MB) -> 1.7s
+#     ggml-small.bin (465 MB) -> 5.4s
+# `base` mantiene el turno de voz en ~8s; `small` lo sube a ~12s. Se deja base
+# por defecto y small a un cambio de variable, porque en español base confunde
+# más y puede compensar la espera segun el uso.
+WHISPER_MODELO: str = os.getenv("SHANA_WHISPER_MODELO", f"{_WHISPER_DIR}/models/ggml-base.bin")
+WHISPER_IDIOMA: str = os.getenv("SHANA_WHISPER_IDIOMA", "es")
+WHISPER_HILOS: int = int(os.getenv("SHANA_WHISPER_HILOS", "6"))
+WHISPER_TIMEOUT_S: float = float(os.getenv("SHANA_WHISPER_TIMEOUT", "120"))
+
+# ElevenLabs. Sin key, Shana simplemente no habla y todo lo demas sigue igual.
+# OJO: esto es modo Hibrido (ver SECURITY.md) — el texto de la respuesta sale
+# del dispositivo. La transcripcion en cambio es 100% local.
+ELEVENLABS_API_KEY: str = os.getenv("ELEVENLABS_API_KEY", "")
+ELEVENLABS_VOICE_ID: str = os.getenv("ELEVENLABS_VOICE_ID", "")
+ELEVENLABS_MODELO: str = os.getenv("ELEVENLABS_MODELO", "eleven_multilingual_v2")
+ELEVENLABS_TIMEOUT_S: float = float(os.getenv("ELEVENLABS_TIMEOUT", "60"))
+# Los creditos se gastan por caracter: un tope evita que una respuesta larga se
+# lleve un pellizco grande de la cuota en un solo mensaje.
+ELEVENLABS_MAX_CARACTERES: int = int(os.getenv("ELEVENLABS_MAX_CARACTERES", "1200"))

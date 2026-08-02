@@ -104,6 +104,9 @@
     <button class="tab" data-vista="recordatorios" role="tab" aria-selected="false">
       <svg class="icon" viewBox="0 0 24 24"><use href="#i-bell" /></svg><span>Recordatorios</span>
     </button>
+    <button class="tab" data-vista="ajustes" role="tab" aria-selected="false">
+      Ajustes
+    </button>
     <button class="tab" data-vista="grafo" role="tab" aria-selected="false">
       <svg class="icon" viewBox="0 0 24 24"><use href="#i-grafo" /></svg><span>Grafo</span>
     </button>
@@ -135,6 +138,47 @@
     <svg class="icon" viewBox="0 0 24 24"><use href="#i-chevron-down" /></svg>
   </button>
 
+  <section class="vista" id="ajustes" hidden>
+    <h2>Voz</h2>
+
+    <div class="ajuste" id="ajuste-escuchar">
+      <h3>Escuchar</h3>
+      <p class="ajuste-nota" id="estado-escuchar">Comprobando…</p>
+    </div>
+
+    <div class="ajuste">
+      <h3>Hablar</h3>
+      <p class="ajuste-nota" id="estado-hablar">Comprobando…</p>
+
+      <ul class="voces" id="voces"></ul>
+
+      <form class="voz-nueva" id="voz-nueva">
+        <input id="voz-nombre" placeholder="Nombre (ej. Nube)" maxlength="40" />
+        <input id="voz-id" placeholder="voice_id de ElevenLabs" maxlength="60" />
+        <button type="submit">Añadir</button>
+      </form>
+      <button class="secundario" id="importar-voces" type="button">
+        Traer las voces de mi cuenta
+      </button>
+      <p class="ajuste-nota" id="voces-aviso"></p>
+    </div>
+  </section>
+
+  <!-- Modo llamada: ocupa la pantalla para que se vea de lejos qué está
+       pasando (escuchando / pensando / hablando). -->
+  <div class="llamada" id="llamada" hidden>
+    <p class="llamada-estado" id="llamada-estado">Escuchando…</p>
+    <div class="llamada-orbe" id="llamada-orbe"></div>
+    <div class="llamada-botones">
+      <button class="llamada-btn" id="llamada-mute" type="button" aria-pressed="false">
+        Silenciar
+      </button>
+      <button class="llamada-btn colgar" id="llamada-colgar" type="button">
+        Colgar
+      </button>
+    </div>
+  </div>
+
   <form class="composer" id="composer">
     <!-- Miniaturas de las imágenes adjuntas, antes de enviar. -->
     <div class="adjuntos" id="adjuntos" hidden></div>
@@ -146,6 +190,22 @@
           <path fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round"
                 d="M21 12.5V7a4 4 0 0 0-8 0v10a2.5 2.5 0 0 0 5 0V8" />
+        </svg>
+      </button>
+      <button class="icon-btn" id="llamar" type="button" hidden
+              title="Modo llamada" aria-label="Modo llamada">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M6 3h3l2 5-2.5 1.5a12 12 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2.2 2A17 17 0 0 1 4 5.2 2 2 0 0 1 6 3z" />
+        </svg>
+      </button>
+      <button class="icon-btn mic" id="mic" type="button" hidden
+              title="Grabar nota de voz" aria-label="Grabar nota de voz">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3" />
         </svg>
       </button>
       <textarea id="input" rows="1" placeholder="Escríbele a Shana…"

@@ -353,8 +353,11 @@ function setBusy(busy) {
   input.disabled = false; // se puede seguir escribiendo mientras responde
 }
 
+let textoRespuesta = "";
+
 async function sendMessage(text, imagenes = []) {
   emptyEl?.remove();
+  textoRespuesta = "";
 
   // Las imágenes van solo en el mensaje que se envía, no en el historial
   // guardado: acumularlas en localStorage lo llenaría en pocas fotos, y
@@ -409,7 +412,7 @@ async function sendMessage(text, imagenes = []) {
           continue;
         }
 
-        if (event.type === "token") msg.append(event.text);
+        if (event.type === "token") { msg.append(event.text); textoRespuesta += event.text; }
         else if (event.type === "tool_start") msg.toolStart(event.tool, event.detalle);
         else if (event.type === "tool_result") {
           sources.push(...(event.sources || []));
@@ -816,6 +819,7 @@ const vistas = {
   notas: $("vista-notas"),
   recordatorios: $("vista-recordatorios"),
   grafo: $("vista-grafo"),
+  ajustes: $("ajustes"),
 };
 
 // Cada vista recarga sus datos al entrar. Son consultas locales a SQLite:
@@ -824,6 +828,7 @@ const alEntrar = {
   notas: () => notas.cargar($("notas-q").value),
   recordatorios: () => recordatorios.cargar(),
   grafo: () => grafo.cargar(),
+  ajustes: () => pintarAjustes(),
 };
 
 let vistaActual = "chat";
@@ -978,3 +983,212 @@ if ("serviceWorker" in navigator) {
     window.location.reload();
   });
 }
+
+
+// ── Voz: micrófono, modo llamada y ajustes ──────────────────────────────────
+
+const micBtn = $("mic");
+const llamadaEl = $("llamada");
+
+/** Graba mientras se mantiene pulsado; al soltar, transcribe y envía. */
+function conectarMicrofono() {
+  const empezar = async (e) => {
+    e.preventDefault();
+    if (controller) return; // ya hay una respuesta en curso
+    if (await vozIniciarGrabacion()) micBtn.classList.add("grabando");
+  };
+  const terminar = async (e) => {
+    e.preventDefault();
+    if (!VOZ.grabando) return;
+    micBtn.classList.remove("grabando");
+    micBtn.classList.add("pensando");
+    const texto = await vozDetenerGrabacion();
+    micBtn.classList.remove("pensando");
+    if (!texto) {
+      msgFugaz("No se entendió el audio.");
+      return;
+    }
+    // Se deja en el cuadro de texto en vez de enviarlo directo: Whisper se
+    // equivoca a veces y es mejor poder corregir antes de mandar.
+    input.value = texto;
+    autosize();
+    input.focus();
+  };
+
+  micBtn.addEventListener("pointerdown", empezar);
+  micBtn.addEventListener("pointerup", terminar);
+  micBtn.addEventListener("pointerleave", terminar);
+}
+
+function msgFugaz(texto) {
+  const nota = $("voces-aviso");
+  if (nota) {
+    nota.textContent = texto;
+    setTimeout(() => { if (nota.textContent === texto) nota.textContent = ""; }, 4000);
+  }
+}
+
+/** Envía un mensaje y resuelve con el texto completo de la respuesta.
+ *  Lo usa el modo llamada, que necesita la respuesta entera para leerla. */
+async function enviarYObtenerTexto(texto) {
+  await sendMessage(texto);
+  return textoRespuesta;
+}
+
+// ── Modo llamada ────────────────────────────────────────────────────────────
+//
+// Es un walkie-talkie, no una llamada telefónica: grabar → transcribir →
+// responder → hablar, por turnos. La cadena completa son 5-10s en esta
+// máquina, así que el overlay dice en todo momento en qué paso va; sin eso
+// parece que se colgó.
+
+let llamadaActiva = false;
+
+function estadoLlamada(texto) {
+  $("llamada-estado").textContent = texto;
+  $("llamada-orbe").dataset.estado = texto.toLowerCase().includes("escuch")
+    ? "escuchando" : texto.toLowerCase().includes("habla") ? "hablando" : "pensando";
+}
+
+async function turnoDeLlamada() {
+  while (llamadaActiva) {
+    estadoLlamada("Escuchando…");
+    if (!(await vozIniciarGrabacion())) break;
+
+    // Se graba hasta que el usuario suelte el orbe (pulsar para hablar).
+    await new Promise((r) => {
+      const soltar = () => {
+        $("llamada-orbe").removeEventListener("pointerup", soltar);
+        r();
+      };
+      $("llamada-orbe").addEventListener("pointerup", soltar);
+    });
+    if (!llamadaActiva) break;
+
+    estadoLlamada("Transcribiendo…");
+    const texto = await vozDetenerGrabacion();
+    if (!llamadaActiva) break;
+    if (!texto) { estadoLlamada("No te entendí, repite"); continue; }
+
+    estadoLlamada("Pensando…");
+    const respuesta = await enviarYObtenerTexto(texto);
+    if (!llamadaActiva) break;
+
+    estadoLlamada("Hablando…");
+    await vozDecir(respuesta);
+  }
+}
+
+function abrirLlamada() {
+  llamadaActiva = true;
+  llamadaEl.hidden = false;
+  estadoLlamada("Mantén pulsado el círculo para hablar");
+  turnoDeLlamada();
+}
+
+function colgar() {
+  llamadaActiva = false;
+  vozCallar();
+  if (VOZ.grabando) vozDetenerGrabacion();
+  llamadaEl.hidden = true;
+}
+
+$("llamada-colgar").addEventListener("click", colgar);
+$("llamada-mute").addEventListener("click", (e) => {
+  VOZ.silenciado = !VOZ.silenciado;
+  if (VOZ.silenciado) vozCallar();
+  e.target.textContent = VOZ.silenciado ? "Activar voz" : "Silenciar";
+  e.target.setAttribute("aria-pressed", String(VOZ.silenciado));
+});
+
+// ── Ajustes ─────────────────────────────────────────────────────────────────
+
+async function pintarAjustes() {
+  await vozCargarEstado();
+  const e = VOZ.estado;
+
+  $("estado-escuchar").textContent = e.escuchar
+    ? "Whisper está listo. Corre en el dispositivo: tu voz no sale de aquí."
+    : "No disponible: falta compilar whisper.cpp o descargar el modelo.";
+
+  $("estado-hablar").textContent = !e.hayApiKey
+    ? "Falta ELEVENLABS_API_KEY en el .env del servidor."
+    : e.hablar
+      ? "Lista. Ojo: el texto de las respuestas se manda a ElevenLabs."
+      : "Hay API key pero no has elegido una voz.";
+
+  const lista = $("voces");
+  lista.innerHTML = "";
+  if (!e.voces.length) {
+    lista.innerHTML = '<li class="ajuste-nota">Sin voces guardadas todavía.</li>';
+  }
+  for (const v of e.voces) {
+    const li = document.createElement("li");
+    li.className = "voz" + (v.voice_id === e.activa ? " activa" : "");
+    const nombre = document.createElement("button");
+    nombre.type = "button";
+    nombre.className = "voz-nombre";
+    nombre.textContent = v.nombre;
+    nombre.title = v.voice_id;
+    nombre.addEventListener("click", async () => {
+      await fetch(`/api/voz/catalogo/${v.voice_id}/activar`, { method: "POST" });
+      pintarAjustes();
+    });
+    const quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.className = "voz-quitar";
+    quitar.textContent = "Quitar";
+    quitar.addEventListener("click", async () => {
+      await fetch(`/api/voz/catalogo/${v.voice_id}`, { method: "DELETE" });
+      pintarAjustes();
+    });
+    li.append(nombre, quitar);
+    lista.append(li);
+  }
+  micBtn.hidden = !e.escuchar;
+}
+
+$("voz-nueva").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const nombre = $("voz-nombre").value.trim();
+  const voice_id = $("voz-id").value.trim();
+  if (!nombre || !voice_id) return;
+  const r = await fetch("/api/voz/catalogo", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ nombre, voice_id }),
+  });
+  if (r.ok) {
+    $("voz-nombre").value = "";
+    $("voz-id").value = "";
+    pintarAjustes();
+  } else {
+    msgFugaz("No se pudo guardar esa voz.");
+  }
+});
+
+$("importar-voces").addEventListener("click", async () => {
+  msgFugaz("Consultando ElevenLabs…");
+  const r = await fetch("/api/voz/elevenlabs");
+  if (!r.ok) return msgFugaz("No se pudo: revisa la API key.");
+  const { voces } = await r.json();
+  for (const v of voces) {
+    await fetch("/api/voz/catalogo", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nombre: v.nombre, voice_id: v.voice_id }),
+    });
+  }
+  msgFugaz(`Importadas ${voces.length} voces.`);
+  pintarAjustes();
+});
+
+$("llamar")?.addEventListener("click", abrirLlamada);
+
+conectarMicrofono();
+vozCargarEstado().then(() => {
+  micBtn.hidden = !VOZ.estado.escuchar;
+  // El modo llamada necesita las dos mitades: escuchar y hablar.
+  const btnLlamar = $("llamar");
+  if (btnLlamar) btnLlamar.hidden = !(VOZ.estado.escuchar && VOZ.estado.hablar);
+});

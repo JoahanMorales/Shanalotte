@@ -50,6 +50,7 @@ def build_system_prompt(
     web_search: bool = False,
     recordatorios: bool = False,
     notas: bool = False,
+    con_imagen: bool = False,
 ) -> str:
     """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
     persona = (
@@ -58,6 +59,16 @@ def build_system_prompt(
         "Conoces al usuario y tienes en cuenta su información al responder. "
         "Si no sabes algo sobre él, lo dices en vez de inventarlo."
     )
+
+    # Gemma 4 ve las imágenes perfectamente, pero si nadie se lo dice arranca
+    # negando que pueda: describe la imagen y en la misma respuesta se disculpa
+    # por no poder verla. Pasó en cuanto se activaron los adjuntos.
+    if con_imagen:
+        persona += (
+            "\n\nEl usuario te ha adjuntado una o más imágenes y SÍ puedes verlas. "
+            "Descríbelas o respóndele sobre ellas con normalidad. Nunca digas que "
+            "no tienes capacidad de ver imágenes: sí la tienes."
+        )
 
     # Sin esto el modelo no sabe en qué día vive y da por futuros hechos ya ocurridos.
     hoy = date.today().isoformat()

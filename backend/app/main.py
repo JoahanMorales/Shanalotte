@@ -17,12 +17,12 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import (config, db, horario, memory, notes, ollama_client, profile, push,
-               reminders, router)
+               reminders, router, voz)
 
 # Los logs de la app se emiten a INFO. Por defecto el logger raíz está en
 # WARNING y no se veía nada de lo que hacen la memoria, los recordatorios ni el
@@ -368,13 +368,6 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     El cuerpo es **NDJSON**: un evento JSON por línea (ver ollama_client.stream_chat).
     Además de los eventos del modelo, aquí se añaden `error` y `done`.
     """
-    system_prompt = profile.build_system_prompt(
-        profile.load_profile(),
-        web_search=config.WEB_SEARCH,
-        recordatorios=config.RECORDATORIOS,
-        notas=config.NOTAS,
-    )
-
     # Memoria (Fase 2): se recupera lo relevante para *este* mensaje y se añade
     # al system prompt. El perfil es lo que el usuario escribió a mano; esto es
     # lo que Shana ha ido aprendiendo sola.
@@ -385,6 +378,14 @@ async def chat(req: ChatRequest) -> StreamingResponse:
             msg["images"] = m.images
         turno.append(msg)
     hay_imagenes = any(m.get("images") for m in turno)
+
+    system_prompt = profile.build_system_prompt(
+        profile.load_profile(),
+        web_search=config.WEB_SEARCH,
+        recordatorios=config.RECORDATORIOS,
+        notas=config.NOTAS,
+        con_imagen=hay_imagenes,
+    )
     ultimo_usuario = next(
         (m["content"] for m in reversed(turno) if m["role"] == "user"), ""
     )
@@ -536,3 +537,86 @@ if config.FRONTEND_DIR.is_dir():
     app.mount(
         "/", EstaticosRevalidados(directory=str(config.FRONTEND_DIR), html=True), name="frontend"
     )
+
+
+# ── Voz ─────────────────────────────────────────────────────────────────────
+
+
+class AudioRequest(BaseModel):
+    # WAV 16 kHz mono en base64, sin el prefijo `data:`. El navegador ya lo
+    # remuestrea (frontend/app.js): así el servidor no necesita ffmpeg.
+    audio: str
+
+
+class HablarRequest(BaseModel):
+    texto: str
+
+
+class VozNueva(BaseModel):
+    nombre: str
+    voice_id: str
+
+
+@app.get("/api/voz/estado")
+async def voz_estado() -> dict:
+    """Qué puede hacer esta instalación. La interfaz oculta lo que no hay."""
+    cat = voz.listar_voces()
+    return {
+        "escuchar": voz.transcripcion_disponible(),
+        "hablar": voz.voz_disponible(),
+        "hay_api_key": bool(config.ELEVENLABS_API_KEY),
+        "voces": cat["voces"],
+        "activa": cat["activa"],
+    }
+
+
+@app.post("/api/voz/transcribir")
+async def voz_transcribir(req: AudioRequest) -> dict:
+    try:
+        return {"texto": await voz.transcribir(req.audio)}
+    except voz.VozError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/voz/hablar")
+async def voz_hablar(req: HablarRequest) -> Response:
+    try:
+        return Response(content=await voz.sintetizar(req.texto),
+                        media_type="audio/mpeg")
+    except voz.VozError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/voz/catalogo")
+async def voz_catalogo() -> dict:
+    return voz.listar_voces()
+
+
+@app.post("/api/voz/catalogo")
+async def voz_catalogo_agregar(req: VozNueva) -> dict:
+    try:
+        return voz.agregar_voz(req.nombre, req.voice_id)
+    except voz.VozError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.delete("/api/voz/catalogo/{voice_id}")
+async def voz_catalogo_borrar(voice_id: str) -> dict:
+    return voz.borrar_voz(voice_id)
+
+
+@app.post("/api/voz/catalogo/{voice_id}/activar")
+async def voz_catalogo_activar(voice_id: str) -> dict:
+    try:
+        return voz.activar_voz(voice_id)
+    except voz.VozError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/voz/elevenlabs")
+async def voz_elevenlabs() -> dict:
+    """Voces que hay en la cuenta de ElevenLabs, para añadirlas de un clic."""
+    try:
+        return {"voces": await voz.voces_disponibles()}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
