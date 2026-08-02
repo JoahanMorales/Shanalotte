@@ -533,10 +533,6 @@ class EstaticosRevalidados(StaticFiles):
 
 
 # El frontend estático se monta al final para no tapar las rutas /api.
-if config.FRONTEND_DIR.is_dir():
-    app.mount(
-        "/", EstaticosRevalidados(directory=str(config.FRONTEND_DIR), html=True), name="frontend"
-    )
 
 
 # ── Voz ─────────────────────────────────────────────────────────────────────
@@ -620,3 +616,9 @@ async def voz_elevenlabs() -> dict:
         return {"voces": await voz.voces_disponibles()}
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+if config.FRONTEND_DIR.is_dir():
+    app.mount(
+        "/", EstaticosRevalidados(directory=str(config.FRONTEND_DIR), html=True), name="frontend"
+    )

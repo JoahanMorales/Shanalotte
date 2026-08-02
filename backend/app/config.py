@@ -2,6 +2,23 @@
 import os
 from pathlib import Path
 
+
+# El .env vive en la raíz del repo, pero el servicio corre desde backend/, así
+# que hay que apuntarlo a mano: `load_dotenv()` a secas busca en el directorio
+# actual y no lo encontraba. Sin esto, el .env solo lo leía docker-compose y
+# cualquier secreto puesto ahí se ignoraba en silencio — que es justo lo que
+# pasó con la API key de ElevenLabs.
+#
+# override=False a propósito: lo que ponga el unit de systemd (Environment=)
+# gana sobre el archivo. La configuración explícita del servicio manda.
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[2] / ".env", override=False)
+except ImportError:  # sin python-dotenv se sigue con las vars del entorno
+    pass
+
+
 # URL del servicio Ollama (modelo local). En compose: http://ollama:11434.
 OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
 
