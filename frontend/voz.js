@@ -17,7 +17,34 @@ export const VOZ = {
   _stream: null,
   _rec: null,
   _audio: null,
+  _desbloqueado: false,
 };
+
+/** Desbloquea el audio del navegador. HAY QUE LLAMARLO DENTRO DE UN CLIC.
+ *
+ *  Chrome —sobre todo en Android— no deja sonar un <audio> creado por código
+ *  si no hubo un gesto del usuario. En el modo llamada el audio se genera tras
+ *  varios `await` (transcribir, responder, sintetizar), y para entonces el
+ *  navegador ya no lo asocia al gesto y lo bloquea en silencio.
+ *
+ *  La forma fiable es reutilizar SIEMPRE el mismo elemento y "estrenarlo"
+ *  durante un clic real: una vez desbloqueado, cambiarle el src más tarde ya
+ *  no requiere gesto. */
+export function vozDesbloquear() {
+  if (VOZ._desbloqueado) return;
+  try {
+    const a = new Audio();
+    // WAV mínimo silencioso: suficiente para que el navegador marque el
+    // elemento como permitido, sin descargar nada ni oírse.
+    a.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQAAAAA=";
+    a.volume = 0;
+    a.play().then(() => { a.pause(); }).catch(() => {});
+    VOZ._reproductor = a;
+    VOZ._desbloqueado = true;
+  } catch {
+    /* si no se puede, se intentará igual al reproducir */
+  }
+}
 
 export async function vozCargarEstado() {
   try {
@@ -156,18 +183,30 @@ export async function vozDecir(texto) {
       return d.detail || `El servidor respondió ${r.status}.`;
     }
     const url = URL.createObjectURL(await r.blob());
-    await new Promise((resolve) => {
+    // Reutilizar el elemento ya desbloqueado en vez de crear uno nuevo: uno
+    // nuevo vuelve a estar sujeto a la política de autoplay.
+    const a = VOZ._reproductor || new Audio();
+    VOZ._reproductor = a;
+    VOZ._audio = a;
+
+    const fallo = await new Promise((resolve) => {
       vozCallar();
-      VOZ._audio = new Audio(url);
-      // resolve pase lo que pase: si el audio falla, la llamada debe seguir
-      // su curso en vez de quedarse esperando para siempre.
-      VOZ._audio.onended = VOZ._audio.onerror = () => {
+      a.volume = 1;
+      a.src = url;
+      // resolve pase lo que pase: si el audio falla, la llamada debe seguir su
+      // curso en vez de quedarse esperando para siempre.
+      a.onended = () => { URL.revokeObjectURL(url); resolve(""); };
+      a.onerror = () => { URL.revokeObjectURL(url); resolve("el navegador no pudo reproducir el audio"); };
+      a.play().catch((e) => {
         URL.revokeObjectURL(url);
-        resolve();
-      };
-      VOZ._audio.play().catch(() => resolve());
+        // NotAllowedError = autoplay bloqueado. Antes se tragaba y la llamada
+        // seguía como si hubiera sonado.
+        resolve(e?.name === "NotAllowedError"
+          ? "el navegador bloqueó el audio; toca la pantalla y reintenta"
+          : String(e?.message || e));
+      });
     });
-    return "";
+    return fallo;
   } catch (e) {
     // Que Shana no pueda hablar nunca debe romper el chat: se informa y ya.
     return String(e.message || e);

@@ -5,7 +5,7 @@ import * as recordatorios from "./recordatorios.js";
 import * as grafo from "./grafo.js";
 import {
   VOZ, vozCargarEstado, vozIniciarGrabacion, vozDetenerGrabacion,
-  vozDecir, vozCallar,
+  vozDecir, vozCallar, vozDesbloquear,
 } from "./voz.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1142,6 +1142,7 @@ async function pintarAjustes() {
     nombre.title = v.voice_id;
     nombre.addEventListener("click", async () => {
       await fetch(`/api/voz/catalogo/${v.voice_id}/activar`, { method: "POST" });
+      vozDesbloquear();
       await pintarAjustes();
       // Se prueba al momento: ElevenLabs rechaza las voces clonadas si el plan
       // no las incluye, y sin esto no te enteras hasta estar en mitad de una
@@ -1182,6 +1183,15 @@ $("voz-nueva").addEventListener("submit", async (ev) => {
   }
 });
 
+// Prueba directa. Al ser un clic real, si aquí no suena el problema no es la
+// política de autoplay del navegador y hay que mirar a ElevenLabs o al plan.
+$("probar-voz")?.addEventListener("click", async () => {
+  vozDesbloquear();
+  msgFugaz("Generando audio…");
+  const fallo = await vozDecir("Hola, soy Shana. Si me oyes, la voz funciona.");
+  msgFugaz(fallo ? `No sonó: ${fallo}` : "Sonó correctamente.");
+});
+
 $("importar-voces").addEventListener("click", async () => {
   msgFugaz("Consultando ElevenLabs…");
   const r = await fetch("/api/voz/elevenlabs");
@@ -1198,7 +1208,12 @@ $("importar-voces").addEventListener("click", async () => {
   pintarAjustes();
 });
 
-$("llamar")?.addEventListener("click", abrirLlamada);
+$("llamar")?.addEventListener("click", () => {
+  // Dentro del clic: es la única ventana en la que el navegador permite
+  // estrenar el reproductor de audio (ver vozDesbloquear).
+  vozDesbloquear();
+  abrirLlamada();
+});
 
 conectarMicrofono();
 vozCargarEstado().then(() => {

@@ -1373,3 +1373,5 @@ select,
 
 .voz-nueva { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
 .voz-nueva input { flex: 1 1 12rem; padding: .5rem; }
+
+.ajuste-acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
