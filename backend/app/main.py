@@ -68,6 +68,14 @@ def _dice_que_actuo(texto: str) -> bool:
 class Message(BaseModel):
     role: str
     content: str
+    # Imágenes en base64, sin el prefijo `data:image/...;base64,`. Ollama las
+    # acepta en el propio mensaje y Gemma 4 las lee con su proyector de visión
+    # (que ya viene cargado: es ~1 GB del proceso).
+    #
+    # Solo tienen sentido en mensajes del usuario. Si el modelo no fuera
+    # multimodal, Ollama las ignoraría en silencio — de ahí la comprobación en
+    # /api/capacidades.
+    images: list[str] | None = None
 
 
 class ChatRequest(BaseModel):
@@ -370,7 +378,13 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     # Memoria (Fase 2): se recupera lo relevante para *este* mensaje y se añade
     # al system prompt. El perfil es lo que el usuario escribió a mano; esto es
     # lo que Shana ha ido aprendiendo sola.
-    turno = [{"role": m.role, "content": m.content} for m in req.messages]
+    turno = []
+    for m in req.messages:
+        msg: dict = {"role": m.role, "content": m.content}
+        if m.images:
+            msg["images"] = m.images
+        turno.append(msg)
+    hay_imagenes = any(m.get("images") for m in turno)
     ultimo_usuario = next(
         (m["content"] for m in reversed(turno) if m["role"] == "user"), ""
     )
@@ -387,13 +401,18 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
     messages = [{"role": "system", "content": system_prompt}] + turno
 
+    # Con una imagen de por medio no se enruta ni se ofrecen herramientas: la
+    # intención es "mira esto", que no es ninguna de las del router, y el
+    # clasificador solo ve el texto — que suele ser un "¿qué es esto?" vacío
+    # de señal. Va directo al modelo, que es quien puede verla.
     herramientas: list[str] = []
-    if config.WEB_SEARCH:
-        herramientas.append("buscar_web")
-    if config.RECORDATORIOS:
-        herramientas.append("crear_recordatorio")
-    if config.NOTAS:
-        herramientas += ["crear_nota", "buscar_notas"]
+    if not hay_imagenes:
+        if config.WEB_SEARCH:
+            herramientas.append("buscar_web")
+        if config.RECORDATORIOS:
+            herramientas.append("crear_recordatorio")
+        if config.NOTAS:
+            herramientas += ["crear_nota", "buscar_notas"]
 
     async def event_stream():
         def encode(event: dict) -> str:

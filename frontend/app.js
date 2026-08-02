@@ -9,6 +9,70 @@ const $ = (id) => document.getElementById(id);
 const chatEl = $("chat");
 const emptyEl = $("empty");
 const form = $("composer");
+
+// ── Imágenes adjuntas ───────────────────────────────────────────────────────
+// Gemma 4 las lee con su proyector de visión. Se mandan en base64 dentro del
+// propio mensaje, sin el prefijo `data:image/...;base64,` que Ollama no espera.
+let adjuntas = [];
+
+/** Reduce la imagen antes de mandarla.
+ *
+ *  Sin esto, una foto de móvil son varios MB de base64 que hay que meter en el
+ *  contexto del modelo. 896px es la resolución a la que trabaja el proyector de
+ *  Gemma: mandar más solo cuesta memoria en una Jetson que va justa. */
+function encoger(file, lado = 896) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, lado / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * escala);
+      c.height = Math.round(img.height * escala);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      // JPEG y no PNG: una foto en PNG pesa varias veces más sin ganar nada.
+      resolve(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = () => reject(new Error("no se pudo leer la imagen"));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function pintarAdjuntos() {
+  const caja = $("adjuntos");
+  caja.hidden = adjuntas.length === 0;
+  caja.innerHTML = "";
+  adjuntas.forEach((b64, i) => {
+    const fig = document.createElement("figure");
+    fig.className = "adjunto";
+    const img = document.createElement("img");
+    img.src = `data:image/jpeg;base64,${b64}`;
+    img.alt = `Imagen adjunta ${i + 1}`;
+    const quitar = document.createElement("button");
+    quitar.type = "button";
+    quitar.className = "adjunto-quitar";
+    quitar.textContent = "×";
+    quitar.setAttribute("aria-label", `Quitar imagen ${i + 1}`);
+    quitar.addEventListener("click", () => {
+      adjuntas.splice(i, 1);
+      pintarAdjuntos();
+    });
+    fig.append(img, quitar);
+    caja.appendChild(fig);
+  });
+}
+
+async function agregarImagenes(files) {
+  for (const f of files) {
+    if (!f.type.startsWith("image/")) continue;
+    try {
+      adjuntas.push(await encoger(f));
+    } catch {
+      /* una imagen ilegible no debe tumbar el envío de las demás */
+    }
+  }
+  pintarAdjuntos();
+}
 const input = $("input");
 const sendBtn = $("send");
 const stopBtn = $("stop");
@@ -89,12 +153,28 @@ function copyButton(getText, label = "Copiar") {
   return btn;
 }
 
-function addUserMessage(text) {
+function addUserMessage(text, imagenes = []) {
   const el = document.createElement("div");
   el.className = "msg user";
   const bubble = document.createElement("div");
   bubble.className = "bubble";
-  bubble.textContent = text; // texto plano: nunca se interpreta markdown del usuario
+  if (imagenes.length) {
+    const tira = document.createElement("div");
+    tira.className = "burbuja-imagenes";
+    imagenes.forEach((b64) => {
+      const img = document.createElement("img");
+      img.src = `data:image/jpeg;base64,${b64}`;
+      img.alt = "Imagen que enviaste";
+      img.loading = "lazy";
+      tira.appendChild(img);
+    });
+    bubble.append(tira);
+  }
+  if (text) {
+    const t = document.createElement("span");
+    t.textContent = text; // texto plano: nunca se interpreta markdown del usuario
+    bubble.append(t);
+  }
   el.append(bubble);
   chatEl.append(el);
   scrollToBottom(true);
@@ -273,11 +353,14 @@ function setBusy(busy) {
   input.disabled = false; // se puede seguir escribiendo mientras responde
 }
 
-async function sendMessage(text) {
+async function sendMessage(text, imagenes = []) {
   emptyEl?.remove();
 
+  // Las imágenes van solo en el mensaje que se envía, no en el historial
+  // guardado: acumularlas en localStorage lo llenaría en pocas fotos, y
+  // reenviarlas en cada turno gastaría el contexto entero.
   history.push({ role: "user", content: text });
-  addUserMessage(text);
+  addUserMessage(text, imagenes);
   save();
 
   const msg = addShanaMessage();
@@ -289,7 +372,11 @@ async function sendMessage(text) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        messages: history.map(({ role, content }) => ({ role, content })),
+        messages: history.map(({ role, content }, i) =>
+          i === history.length - 1 && imagenes.length
+            ? { role, content, images: imagenes }
+            : { role, content }
+        ),
       }),
       signal: controller.signal,
     });
@@ -360,13 +447,46 @@ async function sendMessage(text) {
 form.addEventListener("submit", (e) => {
   e.preventDefault();
   const text = input.value.trim();
-  if (!text || controller) return;
+  // Con imagen adjunta se puede enviar sin texto: "¿qué es esto?" implícito.
+  if ((!text && !adjuntas.length) || controller) return;
+  const imagenes = adjuntas;
+  adjuntas = [];
+  pintarAdjuntos();
   input.value = "";
   autosize();
-  sendMessage(text);
+  sendMessage(text || "¿Qué ves en esta imagen?", imagenes);
 });
 
 stopBtn.addEventListener("click", () => controller?.abort());
+
+// ── Adjuntar imágenes ───────────────────────────────────────────────────────
+$("adjuntar").addEventListener("click", () => $("archivo").click());
+
+$("archivo").addEventListener("change", async (e) => {
+  await agregarImagenes(e.target.files);
+  e.target.value = ""; // permite volver a elegir el mismo archivo
+});
+
+// Pegar una captura directamente en el cuadro de texto.
+input.addEventListener("paste", (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) {
+    e.preventDefault();
+    agregarImagenes(files);
+  }
+});
+
+// Arrastrar y soltar sobre el compositor.
+form.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  form.classList.add("arrastrando");
+});
+form.addEventListener("dragleave", () => form.classList.remove("arrastrando"));
+form.addEventListener("drop", (e) => {
+  e.preventDefault();
+  form.classList.remove("arrastrando");
+  agregarImagenes(e.dataTransfer?.files || []);
+});
 
 // Enter envía, Shift+Enter salta línea. En móvil, el teclado muestra "enviar".
 input.addEventListener("keydown", (e) => {

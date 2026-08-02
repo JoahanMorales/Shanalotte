@@ -136,7 +136,18 @@
   </button>
 
   <form class="composer" id="composer">
+    <!-- Miniaturas de las imágenes adjuntas, antes de enviar. -->
+    <div class="adjuntos" id="adjuntos" hidden></div>
     <div class="composer-box">
+      <input type="file" id="archivo" accept="image/*" multiple hidden />
+      <button class="icon-btn adjuntar" id="adjuntar" type="button"
+              title="Adjuntar imagen" aria-label="Adjuntar imagen">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M21 12.5V7a4 4 0 0 0-8 0v10a2.5 2.5 0 0 0 5 0V8" />
+        </svg>
+      </button>
       <textarea id="input" rows="1" placeholder="Escríbele a Shana…"
                 autocomplete="off" enterkeyhint="send"></textarea>
       <button class="send-btn" id="send" type="submit" aria-label="Enviar">
