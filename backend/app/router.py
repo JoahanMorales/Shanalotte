@@ -175,7 +175,13 @@ async def _llamar(sistema: str, mensaje: str, json_salida: bool, num_predict: in
         "think": config.PENSAR,
         # temperature 0: clasificar y extraer no son tareas creativas, y así el
         # mismo mensaje da siempre el mismo resultado (se puede reproducir un fallo).
-        "options": {"temperature": 0, "num_predict": num_predict},
+        "options": {
+            "temperature": 0,
+            "num_predict": num_predict,
+            # Igual que en el resto: si el contexto no coincide con el de la
+            # precarga, Ollama recarga el modelo entero.
+            "num_ctx": config.NUM_CTX,
+        },
     }
     if json_salida:
         payload["format"] = "json"  # Ollama fuerza JSON válido por gramática.

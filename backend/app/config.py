@@ -20,6 +20,22 @@ SHANA_MODEL: str = os.getenv("SHANA_MODEL", "qwen2.5:3b")
 # así que dejarlo puesto no rompe nada con qwen.
 PENSAR: bool = os.getenv("SHANA_PENSAR", "0").lower() not in ("0", "false", "no")
 
+# Tamaño de contexto. Ollama usa 4096 por defecto; Gemma 4 aguanta mucho más y
+# 8192 da aire al historial sin costar memoria apreciable (el KV cache va en
+# q8_0 por OLLAMA_KV_CACHE_TYPE).
+#
+# No subirlo a la ligera. Medido en la Jetson, cargando el modelo con la page
+# cache llena: 8192 carga 2 de cada 3 intentos y 16384 falla siempre. No es el
+# tamaño del contexto en sí — es que cudaMalloc no fuerza el reclaim de la page
+# cache y necesita memoria realmente libre. Por eso el modelo se precarga al
+# arrancar el servicio, cuando la memoria todavía está limpia (ver el
+# ExecStartPre en infrastructure/shana-gemma4.conf).
+#
+# IMPORTANTE: este valor tiene que coincidir con el de la precarga. Ollama
+# indexa el modelo cargado por (modelo, contexto): si no coinciden, lo recarga
+# entero en la primera petición y ahí es cuando revienta.
+NUM_CTX: int = int(os.getenv("SHANA_NUM_CTX", "8192"))
+
 # Dónde se guarda el perfil del usuario (Fase 1 de memoria).
 DATA_DIR: Path = Path(os.getenv("SHANA_DATA_DIR", "./data"))
 

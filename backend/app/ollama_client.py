@@ -51,6 +51,7 @@ async def _stream_round(
         # Ver config.PENSAR: con Gemma 4 el razonamiento cuesta ~7x en tiempo
         # sin mejorar la respuesta. Ollama lo ignora en modelos que no razonan.
         "think": config.PENSAR,
+        "options": {"num_ctx": config.NUM_CTX},
     }
     if tools:
         payload["tools"] = tools
