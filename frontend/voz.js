@@ -18,6 +18,7 @@ export const VOZ = {
   _rec: null,
   _audio: null,
   _desbloqueado: false,
+  ultimoError: "",
 };
 
 /** Desbloquea el audio del navegador. HAY QUE LLAMARLO DENTRO DE UN CLIC.
@@ -40,6 +41,17 @@ export function vozDesbloquear() {
     a.volume = 0;
     a.play().then(() => { a.pause(); }).catch(() => {});
     VOZ._reproductor = a;
+
+    // iOS trata el AudioContext aparte del <audio>: hay que despertarlo también
+    // dentro del gesto, o la conversión a WAV se cuelga en la primera nota.
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      VOZ._ctx = VOZ._ctx || new Ctx();
+      if (VOZ._ctx.state === "suspended") VOZ._ctx.resume();
+    } catch {
+      /* opcional */
+    }
+
     VOZ._desbloqueado = true;
   } catch {
     /* si no se puede, se intentará igual al reproducir */
@@ -65,6 +77,12 @@ export async function vozCargarEstado() {
 
 export async function vozIniciarGrabacion() {
   if (VOZ.grabando) return false;
+  // En iOS, getUserMedia sencillamente no existe fuera de HTTPS. Sin este
+  // aviso el botón parece roto sin explicar por qué.
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    VOZ.ultimoError = "El micrófono necesita HTTPS. Abre Shana por su dirección https del tailnet.";
+    return false;
+  }
   try {
     VOZ._stream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true },
@@ -73,7 +91,13 @@ export async function vozIniciarGrabacion() {
     return false;
   }
   const trozos = [];
-  VOZ._rec = new MediaRecorder(VOZ._stream);
+  // Safari no soporta webm: graba en audio/mp4. Se deja que el navegador
+  // elija en vez de imponer un formato, porque un mimeType no soportado hace
+  // que el constructor lance y en iPhone no grabaría nada.
+  const tipos = ["audio/mp4", "audio/webm"];
+  const soportado = tipos.find((t) => MediaRecorder.isTypeSupported?.(t));
+  VOZ._rec = new MediaRecorder(VOZ._stream,
+                               soportado ? { mimeType: soportado } : undefined);
   VOZ._rec.ondataavailable = (e) => e.data.size && trozos.push(e.data);
   VOZ._rec._trozos = trozos;
   VOZ._rec.start();
@@ -112,6 +136,8 @@ export function vozDetenerGrabacion() {
 async function blobAWav16k(blob) {
   const ctx = new (window.AudioContext || window.webkitAudioContext)();
   try {
+    // En iOS el contexto nace suspendido y decodeAudioData se queda colgado.
+    if (ctx.state === "suspended") await ctx.resume();
     const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
     const sr = 16000; // lo que espera Whisper; más sería tirar bytes
     const origen = buf.getChannelData(0);

@@ -999,7 +999,9 @@ function conectarMicrofono() {
   const empezar = async (e) => {
     e.preventDefault();
     if (controller) return; // ya hay una respuesta en curso
+    vozDesbloquear();
     if (await vozIniciarGrabacion()) micBtn.classList.add("grabando");
+    else if (VOZ.ultimoError) msgFugaz(VOZ.ultimoError);
   };
   const terminar = async (e) => {
     e.preventDefault();

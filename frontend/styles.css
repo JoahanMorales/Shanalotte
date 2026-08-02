@@ -1262,6 +1262,7 @@ select,
 
 /* ── Voz ──────────────────────────────────────────────────────────────────── */
 
+.mic { touch-action: none; }
 .mic.grabando { color: #e5484d; animation: latido 1.1s ease-in-out infinite; }
 .mic.pensando { opacity: .5; }
 
