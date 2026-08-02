@@ -59,6 +59,13 @@ def _build():
     return Memory.from_config({
         # La extracción de recuerdos usa el mismo modelo local que ya está
         # cargado en la GPU: no se paga una segunda carga.
+        #
+        # OJO: eso solo es cierto si Mem0 pide el MISMO contexto que el resto
+        # de Shana. Mem0 llama a Ollama por su cuenta y no expone num_ctx, así
+        # que usa el default del servidor — por eso se fija OLLAMA_CONTEXT_LENGTH
+        # en infrastructure/ollama-shana.conf. Sin eso Mem0 pedía 4096 mientras
+        # el chat pedía 8192, y Ollama recargaba el modelo entero en cada
+        # mensaje que tocara la memoria: 58s por respuesta, medido.
         "llm": {
             "provider": "ollama",
             "config": {
