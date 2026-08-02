@@ -8,6 +8,18 @@ OLLAMA_URL: str = os.getenv("OLLAMA_URL", "http://localhost:11434")
 # Modelo por defecto. Pequeño y cuantizado para caber en la Jetson (8GB).
 SHANA_MODEL: str = os.getenv("SHANA_MODEL", "qwen2.5:3b")
 
+# Los modelos con razonamiento integrado (Gemma 4) piensan antes de contestar,
+# aunque la tarea sea devolver una palabra. Medido en la Jetson con gemma4:e2b
+# clasificando una intención del router:
+#
+#     razonando   9.8s · 247 tokens
+#     think=false 1.3s ·   3 tokens   (misma respuesta correcta)
+#
+# El razonamiento no mejoró ninguna clasificación y multiplica el tiempo por
+# siete, así que va apagado. Ollama ignora el campo en modelos que no razonan,
+# así que dejarlo puesto no rompe nada con qwen.
+PENSAR: bool = os.getenv("SHANA_PENSAR", "0").lower() not in ("0", "false", "no")
+
 # Dónde se guarda el perfil del usuario (Fase 1 de memoria).
 DATA_DIR: Path = Path(os.getenv("SHANA_DATA_DIR", "./data"))
 

@@ -169,6 +169,10 @@ async def _llamar(sistema: str, mensaje: str, json_salida: bool, num_predict: in
         ],
         "stream": False,
         "keep_alive": -1,
+        # Sin razonamiento: clasificar es devolver una palabra. Con un modelo que
+        # piensa, el presupuesto de num_predict se gasta pensando y `content`
+        # llega vacío. Ver config.PENSAR.
+        "think": config.PENSAR,
         # temperature 0: clasificar y extraer no son tareas creativas, y así el
         # mismo mensaje da siempre el mismo resultado (se puede reproducir un fallo).
         "options": {"temperature": 0, "num_predict": num_predict},
