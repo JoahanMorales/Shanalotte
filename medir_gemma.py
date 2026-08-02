@@ -8,12 +8,15 @@ sí lo hace bien, pero siempre razona antes de responder, y el router presupuest
 num_predict=8 esperando una sola palabra. Esto mide cuál gana de verdad.
 """
 import json
+import os
 import re
 import time
 import urllib.request
 
 OLLAMA = "http://127.0.0.1:11434"
-MODELO = "gemma4:e2b-it-qat"
+# Se puede apuntar a otro modelo sin tocar el archivo, para comparar candidatos:
+#     MODELO_BANCO=dommage/gemma4-e4b-qat python3 medir_gemma.py
+MODELO = os.getenv("MODELO_BANCO", "gemma4:e2b-it-qat")
 
 _src = open("/home/joahan/Proyectos/Shanalotte/backend/app/router.py").read()
 PROMPT_CLASIFICAR = re.search(
