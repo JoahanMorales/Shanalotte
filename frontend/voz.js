@@ -9,7 +9,7 @@
  * navegador ya trae el decodificador, así que sale gratis.
  */
 
-const VOZ = {
+export const VOZ = {
   estado: { escuchar: false, hablar: false, hayApiKey: false, voces: [], activa: "" },
   grabando: false,
   enLlamada: false,
@@ -19,7 +19,7 @@ const VOZ = {
   _audio: null,
 };
 
-async function vozCargarEstado() {
+export async function vozCargarEstado() {
   try {
     const r = await fetch("/api/voz/estado");
     if (!r.ok) return VOZ.estado;
@@ -36,7 +36,7 @@ async function vozCargarEstado() {
 
 // ── Grabar ──────────────────────────────────────────────────────────────────
 
-async function vozIniciarGrabacion() {
+export async function vozIniciarGrabacion() {
   if (VOZ.grabando) return false;
   try {
     VOZ._stream = await navigator.mediaDevices.getUserMedia({
@@ -55,7 +55,7 @@ async function vozIniciarGrabacion() {
 }
 
 /** Corta la grabación y devuelve el texto transcrito ("" si no se entendió). */
-function vozDetenerGrabacion() {
+export function vozDetenerGrabacion() {
   return new Promise((resolve) => {
     const rec = VOZ._rec;
     if (!rec || !VOZ.grabando) return resolve("");
@@ -136,7 +136,7 @@ function wavBase64(muestras, sr) {
 // ── Hablar ──────────────────────────────────────────────────────────────────
 
 /** Reproduce el texto con la voz activa. Resuelve al terminar de sonar. */
-async function vozDecir(texto) {
+export async function vozDecir(texto) {
   if (!VOZ.estado.hablar || VOZ.silenciado || !texto?.trim()) return;
   try {
     const r = await fetch("/api/voz/hablar", {
@@ -162,7 +162,7 @@ async function vozDecir(texto) {
   }
 }
 
-function vozCallar() {
+export function vozCallar() {
   if (VOZ._audio) {
     VOZ._audio.pause();
     VOZ._audio = null;

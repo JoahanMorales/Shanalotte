@@ -3,6 +3,10 @@ import { renderMarkdown, hostOf } from "./markdown.js";
 import * as notas from "./notas.js";
 import * as recordatorios from "./recordatorios.js";
 import * as grafo from "./grafo.js";
+import {
+  VOZ, vozCargarEstado, vozIniciarGrabacion, vozDetenerGrabacion,
+  vozDecir, vozCallar,
+} from "./voz.js";
 
 const $ = (id) => document.getElementById(id);
 
