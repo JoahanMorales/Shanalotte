@@ -1,0 +1,17 @@
+# Gemma 4 E4B solo texto: el mismo modelo sin el proyector de visión.
+#
+# El proyector pesa 0.99 GB y Shana nunca lo usa — solo maneja texto. En una
+# Jetson de 8 GB unificados ese giga es la diferencia entre cargar y no cargar.
+# Se construye apuntando FROM al blob del modelo y omitiendo el del proyector.
+FROM /usr/share/ollama/.ollama/models/blobs/sha256-b3052f962d6449b4eb2075733c068bdec1c51eadb7b237e6c3157bfbb7b1dae0
+
+TEMPLATE "{{ if .System }}<bos><|turn>system
+{{ .System }}<turn|>
+{{ end }}{{ if .Prompt }}<|turn>user
+{{ .Prompt }}<turn|>
+{{ end }}<|turn>model
+{{ .Response }}<turn|>
+"
+RENDERER gemma4
+PARSER gemma4
+PARAMETER stop <turn|>
