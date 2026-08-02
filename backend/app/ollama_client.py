@@ -386,6 +386,12 @@ async def warmup() -> None:
                     "prompt": "ok",
                     "stream": False,
                     "keep_alive": -1,
+                    # El contexto TIENE que ser el mismo que usan el chat y el
+                    # router. Ollama indexa el modelo cargado por (modelo,
+                    # contexto): si el warmup lo carga a 4096 y luego llega una
+                    # petición a 8192, recarga el modelo entero y la respuesta
+                    # tarda 40s en vez de 2s. Medido.
+                    "options": {"num_ctx": config.NUM_CTX},
                 },
             )
     except httpx.HTTPError:
