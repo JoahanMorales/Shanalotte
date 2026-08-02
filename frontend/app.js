@@ -5,7 +5,7 @@ import * as recordatorios from "./recordatorios.js";
 import * as grafo from "./grafo.js";
 import {
   VOZ, vozCargarEstado, vozIniciarGrabacion, vozDetenerGrabacion,
-  vozDecir, vozCallar, vozDesbloquear,
+  vozDecir, vozCallar, vozDesbloquear, vozAnalizador, sonar, tocar, esperar,
 } from "./voz.js";
 
 const $ = (id) => document.getElementById(id);
@@ -15,15 +15,19 @@ const emptyEl = $("empty");
 const form = $("composer");
 
 // ── Imágenes adjuntas ───────────────────────────────────────────────────────
-// Gemma 4 las lee con su proyector de visión. Se mandan en base64 dentro del
-// propio mensaje, sin el prefijo `data:image/...;base64,` que Ollama no espera.
-let adjuntas = [];
+//
+// Se suben al elegirlas, no al enviar: cuando escribes el mensaje ya están
+// arriba y el envío es instantáneo. Además el historial guarda una URL corta
+// en vez de la foto en base64, que antes llenaba el localStorage en pocas
+// fotos y no sobrevivía a recargar.
 
-/** Reduce la imagen antes de mandarla.
+let adjuntas = [];   // [{ url, id, estado: "subiendo"|"listo"|"error", previa }]
+
+/** Reduce la imagen antes de subirla.
  *
- *  Sin esto, una foto de móvil son varios MB de base64 que hay que meter en el
- *  contexto del modelo. 896px es la resolución a la que trabaja el proyector de
- *  Gemma: mandar más solo cuesta memoria en una Jetson que va justa. */
+ *  Una foto de iPhone son varios MB. 896px es la resolución a la que trabaja
+ *  el proyector de visión de Gemma: mandar más solo cuesta memoria en una
+ *  Jetson que va justa, y tiempo de subida por Tailscale. */
 function encoger(file, lado = 896) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -33,11 +37,11 @@ function encoger(file, lado = 896) {
       c.width = Math.round(img.width * escala);
       c.height = Math.round(img.height * escala);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
       // JPEG y no PNG: una foto en PNG pesa varias veces más sin ganar nada.
       resolve(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
-      URL.revokeObjectURL(img.src);
     };
-    img.onerror = () => reject(new Error("no se pudo leer la imagen"));
+    img.onerror = () => { URL.revokeObjectURL(img.src); reject(new Error("imagen ilegible")); };
     img.src = URL.createObjectURL(file);
   });
 }
@@ -46,36 +50,57 @@ function pintarAdjuntos() {
   const caja = $("adjuntos");
   caja.hidden = adjuntas.length === 0;
   caja.innerHTML = "";
-  adjuntas.forEach((b64, i) => {
+  adjuntas.forEach((a, i) => {
     const fig = document.createElement("figure");
     fig.className = "adjunto";
+    fig.dataset.estado = a.estado;
+
     const img = document.createElement("img");
-    img.src = `data:image/jpeg;base64,${b64}`;
+    img.src = a.previa;
     img.alt = `Imagen adjunta ${i + 1}`;
+
     const quitar = document.createElement("button");
     quitar.type = "button";
     quitar.className = "adjunto-quitar";
-    quitar.textContent = "×";
+    quitar.innerHTML = "&times;";
     quitar.setAttribute("aria-label", `Quitar imagen ${i + 1}`);
     quitar.addEventListener("click", () => {
       adjuntas.splice(i, 1);
       pintarAdjuntos();
     });
+
     fig.append(img, quitar);
-    caja.appendChild(fig);
+    caja.append(fig);
   });
 }
 
 async function agregarImagenes(files) {
   for (const f of files) {
     if (!f.type.startsWith("image/")) continue;
+
+    // La miniatura aparece al instante con el archivo local; la subida va
+    // detrás. Esperar al servidor para enseñar algo se siente lento.
+    const entrada = { previa: URL.createObjectURL(f), estado: "subiendo", url: "", id: "" };
+    adjuntas.push(entrada);
+    pintarAdjuntos();
+
     try {
-      adjuntas.push(await encoger(f));
+      const datos = await encoger(f);
+      const r = await fetch("/api/imagenes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ datos, mime: "image/jpeg" }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const d = await r.json();
+      entrada.id = d.id;
+      entrada.url = d.url;
+      entrada.estado = "listo";
     } catch {
-      /* una imagen ilegible no debe tumbar el envío de las demás */
+      entrada.estado = "error";
     }
+    pintarAdjuntos();
   }
-  pintarAdjuntos();
 }
 const input = $("input");
 const sendBtn = $("send");
@@ -165,12 +190,13 @@ function addUserMessage(text, imagenes = []) {
   if (imagenes.length) {
     const tira = document.createElement("div");
     tira.className = "burbuja-imagenes";
-    imagenes.forEach((b64) => {
+    imagenes.forEach((url) => {
       const img = document.createElement("img");
-      img.src = `data:image/jpeg;base64,${b64}`;
+      img.src = url;
       img.alt = "Imagen que enviaste";
       img.loading = "lazy";
-      tira.appendChild(img);
+      img.addEventListener("click", () => abrirVisor(url));
+      tira.append(img);
     });
     bubble.append(tira);
   }
@@ -363,11 +389,12 @@ async function sendMessage(text, imagenes = []) {
   emptyEl?.remove();
   textoRespuesta = "";
 
-  // Las imágenes van solo en el mensaje que se envía, no en el historial
-  // guardado: acumularlas en localStorage lo llenaría en pocas fotos, y
-  // reenviarlas en cada turno gastaría el contexto entero.
-  history.push({ role: "user", content: text });
-  addUserMessage(text, imagenes);
+  // En el historial van las URLs, no las fotos: son cadenas cortas, sobreviven
+  // a recargar y no llenan el localStorage. Al modelo se le mandan solo en
+  // este turno (reenviarlas en cada mensaje gastaría el contexto entero).
+  const urls = imagenes.map((i) => i.url).filter(Boolean);
+  history.push({ role: "user", content: text, imagenes: urls });
+  addUserMessage(text, urls);
   save();
 
   const msg = addShanaMessage();
@@ -381,7 +408,7 @@ async function sendMessage(text, imagenes = []) {
       body: JSON.stringify({
         messages: history.map(({ role, content }, i) =>
           i === history.length - 1 && imagenes.length
-            ? { role, content, images: imagenes }
+            ? { role, content, imagen_ids: imagenes.map((x) => x.id).filter(Boolean) }
             : { role, content }
         ),
       }),
@@ -456,7 +483,13 @@ form.addEventListener("submit", (e) => {
   const text = input.value.trim();
   // Con imagen adjunta se puede enviar sin texto: "¿qué es esto?" implícito.
   if ((!text && !adjuntas.length) || controller) return;
-  const imagenes = adjuntas;
+  // Si alguna sigue subiendo, se espera: mandar el mensaje sin su id haría
+  // que Shana respondiera sin ver la foto.
+  if (adjuntas.some((a) => a.estado === "subiendo")) {
+    msgFugaz("Espera, la imagen aún se está subiendo…");
+    return;
+  }
+  const imagenes = adjuntas.filter((a) => a.estado === "listo");
   adjuntas = [];
   pintarAdjuntos();
   input.value = "";
@@ -536,7 +569,7 @@ function restore() {
     emptyEl?.remove();
     for (const m of history) {
       if (m.role === "user") {
-        addUserMessage(m.content);
+        addUserMessage(m.content, m.imagenes || []);
       } else {
         const msg = addShanaMessage();
         msg.append(m.content);
@@ -1041,76 +1074,201 @@ async function enviarYObtenerTexto(texto) {
   return textoRespuesta;
 }
 
+// ── Visor de imagen ─────────────────────────────────────────────────────────
+
+function abrirVisor(url) {
+  const v = $("visor");
+  $("visor-img").src = url;
+  v.hidden = false;
+  document.body.style.overflow = "hidden";
+  tocar("leve");
+}
+
+function cerrarVisor() {
+  $("visor").hidden = true;
+  $("visor-img").src = "";
+  document.body.style.overflow = "";
+}
+
+$("visor")?.addEventListener("click", cerrarVisor);
+$("visor-cerrar")?.addEventListener("click", cerrarVisor);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("visor").hidden) cerrarVisor();
+});
+
 // ── Modo llamada ────────────────────────────────────────────────────────────
 //
-// Es un walkie-talkie, no una llamada telefónica: grabar → transcribir →
-// responder → hablar, por turnos. La cadena completa son 5-10s en esta
-// máquina, así que el overlay dice en todo momento en qué paso va; sin eso
-// parece que se colgó.
+// Es un walkie-talkie: grabar → transcribir → responder → hablar, por turnos.
+// La cadena completa son unos segundos en esta máquina, así que el estado se
+// comunica por tres vías a la vez —color y forma del orbe, texto, y sonido—
+// para que se entienda sin mirar fijo.
 
 let llamadaActiva = false;
+let medidorNivel = null;
 
-function estadoLlamada(texto) {
-  $("llamada-estado").textContent = texto;
-  $("llamada-orbe").dataset.estado = texto.toLowerCase().includes("escuch")
-    ? "escuchando" : texto.toLowerCase().includes("habla") ? "hablando" : "pensando";
+const PISTAS = {
+  listo:       "Mantén pulsado el círculo para hablar",
+  escuchando:  "Suelta cuando termines",
+  transcribiendo: "Pasando tu voz a texto…",
+  pensando:    "Shana está pensando",
+  hablando:    "Toca el círculo para interrumpir",
+};
+
+const TITULOS = {
+  listo: "Listo", escuchando: "Te escucho", transcribiendo: "Un momento",
+  pensando: "Pensando…", hablando: "Shana habla", error: "Algo falló",
+};
+
+function estadoLlamada(clave, textoExtra) {
+  const el = $("llamada");
+  el.dataset.estado = clave === "transcribiendo" ? "pensando" : clave;
+
+  const titulo = $("llamada-estado");
+  titulo.textContent = textoExtra || TITULOS[clave] || clave;
+  // Reiniciar la animación de entrada del texto en cada cambio.
+  titulo.classList.remove("cambia");
+  void titulo.offsetWidth;
+  titulo.classList.add("cambia");
+
+  $("llamada-pista").textContent = PISTAS[clave] || "";
+}
+
+/** Alimenta --nivel con el volumen real del micrófono para que el orbe siga
+ *  tu voz. Sin esto el orbe late con un temporizador y se nota falso. */
+function seguirNivel() {
+  const analizador = vozAnalizador();
+  if (!analizador) return;
+  const datos = new Uint8Array(analizador.frequencyBinCount);
+  const orbe = $("llamada-orbe");
+
+  const tick = () => {
+    if (!medidorNivel) return;
+    analizador.getByteTimeDomainData(datos);
+    let suma = 0;
+    for (const v of datos) suma += (v - 128) ** 2;
+    const rms = Math.sqrt(suma / datos.length) / 128;
+    // Techo en 1 y una curva suave: hablar normal ya mueve el orbe, gritar no
+    // lo revienta.
+    orbe.style.setProperty("--nivel", Math.min(1, rms * 4).toFixed(3));
+    medidorNivel = requestAnimationFrame(tick);
+  };
+  medidorNivel = requestAnimationFrame(tick);
+}
+
+function pararNivel() {
+  if (medidorNivel) cancelAnimationFrame(medidorNivel);
+  medidorNivel = null;
+  $("llamada-orbe")?.style.setProperty("--nivel", 0);
 }
 
 async function turnoDeLlamada() {
   while (llamadaActiva) {
-    estadoLlamada("Escuchando…");
-    if (!(await vozIniciarGrabacion())) break;
+    estadoLlamada("listo");
 
-    // Se graba hasta que el usuario suelte el orbe (pulsar para hablar).
+    // Esperar a que mantenga pulsado el orbe.
     await new Promise((r) => {
-      const soltar = () => {
-        $("llamada-orbe").removeEventListener("pointerup", soltar);
+      const orbe = $("llamada-orbe");
+      const pulsar = (e) => {
+        e.preventDefault();
+        orbe.removeEventListener("pointerdown", pulsar);
         r();
       };
-      $("llamada-orbe").addEventListener("pointerup", soltar);
+      orbe.addEventListener("pointerdown", pulsar);
     });
     if (!llamadaActiva) break;
 
-    estadoLlamada("Transcribiendo…");
+    sonar("inicio");
+    tocar("medio");
+    if (!(await vozIniciarGrabacion())) {
+      estadoLlamada("error", VOZ.ultimoError || "No pude abrir el micrófono");
+      sonar("error");
+      await esperar(3500);
+      continue;
+    }
+    estadoLlamada("escuchando");
+    seguirNivel();
+
+    // Esperar a que suelte.
+    await new Promise((r) => {
+      const orbe = $("llamada-orbe");
+      const soltar = () => {
+        orbe.removeEventListener("pointerup", soltar);
+        orbe.removeEventListener("pointercancel", soltar);
+        r();
+      };
+      orbe.addEventListener("pointerup", soltar);
+      orbe.addEventListener("pointercancel", soltar);
+    });
+    pararNivel();
+    sonar("fin");
+    tocar("leve");
+    if (!llamadaActiva) break;
+
+    estadoLlamada("transcribiendo");
     const texto = await vozDetenerGrabacion();
     if (!llamadaActiva) break;
-    if (!texto) { estadoLlamada("No te entendí, repite"); continue; }
+    if (!texto) {
+      estadoLlamada("error", "No te entendí");
+      sonar("error");
+      await esperar(2200);
+      continue;
+    }
 
-    estadoLlamada("Pensando…");
+    estadoLlamada("pensando");
     const respuesta = await enviarYObtenerTexto(texto);
     if (!llamadaActiva) break;
 
-    estadoLlamada("Hablando…");
+    estadoLlamada("hablando");
+    tocar("leve");
     const fallo = await vozDecir(respuesta);
     if (fallo) {
-      // Se queda en pantalla: si la voz no funciona hay que verlo, no seguir
-      // al siguiente turno como si nada.
-      estadoLlamada(`No pude hablar: ${fallo}`);
-      await new Promise((r) => setTimeout(r, 4000));
+      estadoLlamada("error", fallo);
+      sonar("error");
+      await esperar(4000);
     }
   }
 }
 
 function abrirLlamada() {
   llamadaActiva = true;
-  llamadaEl.hidden = false;
-  estadoLlamada("Mantén pulsado el círculo para hablar");
+  $("llamada").hidden = false;
+  document.body.style.overflow = "hidden";
+  estadoLlamada("listo");
+  sonar("abrir");
+  tocar("medio");
   turnoDeLlamada();
 }
 
 function colgar() {
   llamadaActiva = false;
+  pararNivel();
   vozCallar();
   if (VOZ.grabando) vozDetenerGrabacion();
-  llamadaEl.hidden = true;
+  $("llamada").hidden = true;
+  document.body.style.overflow = "";
+  sonar("colgar");
+  tocar("medio");
 }
 
 $("llamada-colgar").addEventListener("click", colgar);
+
+// Tocar el orbe mientras habla la interrumpe: es lo que uno espera.
+$("llamada-orbe").addEventListener("click", () => {
+  if ($("llamada").dataset.estado === "hablando") {
+    vozCallar();
+    tocar("leve");
+  }
+});
+
 $("llamada-mute").addEventListener("click", (e) => {
   VOZ.silenciado = !VOZ.silenciado;
   if (VOZ.silenciado) vozCallar();
-  e.target.textContent = VOZ.silenciado ? "Activar voz" : "Silenciar";
-  e.target.setAttribute("aria-pressed", String(VOZ.silenciado));
+  const btn = e.currentTarget;
+  btn.setAttribute("aria-pressed", String(VOZ.silenciado));
+  btn.querySelector("use").setAttribute(
+    "href", VOZ.silenciado ? "#i-altavoz-off" : "#i-altavoz");
+  $("llamada-mute-txt").textContent = VOZ.silenciado ? "Sin voz" : "Voz";
+  tocar("leve");
 });
 
 // ── Ajustes ─────────────────────────────────────────────────────────────────

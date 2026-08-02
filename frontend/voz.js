@@ -245,3 +245,90 @@ export function vozCallar() {
     VOZ._audio = null;
   }
 }
+
+// ── Señales: sonido y vibración ─────────────────────────────────────────────
+//
+// Un walkie-talkie necesita confirmar cada transición sin que mires la
+// pantalla. Se hace con tonos cortos, al estilo de los asistentes de voz: dos
+// notas ascendentes al empezar a escuchar, descendentes al soltar.
+//
+// AVISO SOBRE LA VIBRACIÓN: iOS Safari **no implementa navigator.vibrate**. No
+// hay API de háptica en la web para iPhone, así que en tu dispositivo estas
+// llamadas no hacen nada y el sonido es quien lleva el peso. En Android sí
+// vibra. Se deja implementado en vez de quitarlo porque no cuesta nada y la
+// misma app se abre desde el PC y desde móviles Android.
+
+const TONOS = {
+  abrir:  [[440, 0.07], [660, 0.09]],
+  inicio: [[520, 0.06], [780, 0.08]],
+  fin:    [[780, 0.06], [520, 0.08]],
+  colgar: [[440, 0.08], [300, 0.12]],
+  error:  [[240, 0.16]],
+};
+
+/** Tono corto y suave. Sin muestras ni archivos: se sintetiza al vuelo. */
+export function sonar(nombre) {
+  const notas = TONOS[nombre];
+  if (!notas) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    VOZ._ctx = VOZ._ctx || new Ctx();
+    const ctx = VOZ._ctx;
+    if (ctx.state === "suspended") ctx.resume();
+
+    let t = ctx.currentTime;
+    for (const [hz, dur] of notas) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = hz;
+      // Ataque y caída suaves: un corte seco produce un chasquido audible.
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+      t += dur * 0.82;
+    }
+  } catch {
+    /* sin audio, la interfaz sigue funcionando igual */
+  }
+}
+
+/** Vibración corta. No hace nada en iPhone: iOS no expone la API. */
+export function tocar(intensidad = "leve") {
+  const patrones = { leve: 12, medio: [18, 26, 18], fuerte: [30, 40, 30] };
+  try {
+    navigator.vibrate?.(patrones[intensidad] ?? 12);
+  } catch {
+    /* ignorado a propósito */
+  }
+}
+
+export function esperar(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+// ── Nivel del micrófono ─────────────────────────────────────────────────────
+
+/** AnalyserNode conectado al micrófono en curso, para animar el orbe con el
+ *  volumen real de tu voz. Devuelve null si no hay grabación activa. */
+export function vozAnalizador() {
+  if (!VOZ._stream) return null;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    VOZ._ctx = VOZ._ctx || new Ctx();
+    if (VOZ._ctx.state === "suspended") VOZ._ctx.resume();
+    // Se rehace en cada grabación: el stream anterior ya está cerrado y su
+    // nodo fuente no sirve.
+    const fuente = VOZ._ctx.createMediaStreamSource(VOZ._stream);
+    const an = VOZ._ctx.createAnalyser();
+    an.fftSize = 512;
+    an.smoothingTimeConstant = 0.75;
+    fuente.connect(an);   // sin conectar a destination: no se oye a sí mismo
+    return an;
+  } catch {
+    return null;
+  }
+}

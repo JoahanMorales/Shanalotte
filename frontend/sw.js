@@ -16,7 +16,7 @@
 // Al cambiar el frontend hay que subir VERSION: al activarse se borran todas las
 // cachés que no sean la actual, así que la copia se renueva de golpe y no queda
 // una mezcla de archivos de dos versiones.
-const VERSION = "v11";
+const VERSION = "v12";
 const CACHE = `shana-${VERSION}`;
 
 // El armazón de la app. Se pide al instalar para que la primera vez sin

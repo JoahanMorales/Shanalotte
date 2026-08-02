@@ -21,14 +21,15 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import (config, db, horario, memory, notes, ollama_client, profile, push,
-               reminders, router, voz)
+from . import (config, db, horario, imagenes, memory, notes, ollama_client,
+               profile, push, reminders, router, voz)
 
 # Los logs de la app se emiten a INFO. Por defecto el logger raíz está en
 # WARNING y no se veía nada de lo que hacen la memoria, los recordatorios ni el
 # push — justo lo que hace falta para saber por qué algo no sonó.
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 logging.getLogger("shana").setLevel(logging.INFO)
+log = logging.getLogger("shana.main")
 
 app = FastAPI(title="Shanalotte", version="0.1.0")
 
@@ -76,6 +77,10 @@ class Message(BaseModel):
     # multimodal, Ollama las ignoraría en silencio — de ahí la comprobación en
     # /api/capacidades.
     images: list[str] | None = None
+    # Ids de imágenes ya subidas con POST /api/imagenes. Es la vía normal: el
+    # navegador las sube al elegirlas, así el historial guarda una URL corta en
+    # vez de la foto entera y sobreviven a recargar la página.
+    imagen_ids: list[str] | None = None
 
 
 class ChatRequest(BaseModel):
@@ -374,8 +379,15 @@ async def chat(req: ChatRequest) -> StreamingResponse:
     turno = []
     for m in req.messages:
         msg: dict = {"role": m.role, "content": m.content}
-        if m.images:
-            msg["images"] = m.images
+        fotos = list(m.images or [])
+        for ident in (m.imagen_ids or []):
+            try:
+                fotos.append(imagenes.como_base64(ident))
+            except imagenes.ImagenError as exc:
+                # Una imagen que ya no está no debe tumbar el mensaje entero.
+                log.warning("imagen %s no disponible: %s", ident, exc)
+        if fotos:
+            msg["images"] = fotos
         turno.append(msg)
     hay_imagenes = any(m.get("images") for m in turno)
 
@@ -533,6 +545,34 @@ class EstaticosRevalidados(StaticFiles):
 
 
 # El frontend estático se monta al final para no tapar las rutas /api.
+
+
+# ── Imágenes ────────────────────────────────────────────────────────────────
+
+
+class ImagenNueva(BaseModel):
+    datos: str          # base64 sin el prefijo data:
+    mime: str = "image/jpeg"
+
+
+@app.post("/api/imagenes")
+async def imagen_subir(req: ImagenNueva) -> dict:
+    try:
+        return imagenes.guardar(req.datos, req.mime, config.MEMORY_USER_ID)
+    except imagenes.ImagenError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/imagenes/{ident}")
+async def imagen_ver(ident: str) -> Response:
+    try:
+        crudo, mime = imagenes.leer(ident)
+    except imagenes.ImagenError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    # Inmutables: el id es un uuid y el contenido nunca cambia, así que el
+    # navegador puede quedárselas para siempre y no volver a pedirlas.
+    return Response(content=crudo, media_type=mime,
+                    headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
 # ── Voz ─────────────────────────────────────────────────────────────────────

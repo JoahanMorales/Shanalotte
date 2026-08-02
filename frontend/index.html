@@ -43,6 +43,21 @@
       </g>
       <g id="i-chevron-down"><path d="M6 9l6 6 6-6" /></g>
       <g id="i-arrow"><path d="M5 12h14M13 6l6 6-6 6" /></g>
+      <g id="i-cerrar">
+        <path d="m6 6 12 12M18 6 6 18" />
+      </g>
+      <g id="i-altavoz">
+        <path d="M11 5 6 9H3v6h3l5 4z" />
+        <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+        <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+      </g>
+      <g id="i-altavoz-off">
+        <path d="M11 5 6 9H3v6h3l5 4z" />
+        <path d="m16 9 5 6M21 9l-5 6" />
+      </g>
+      <g id="i-colgar">
+        <path d="M3 10a14 14 0 0 1 18 0v3l-4 .6-.7-2.6a10 10 0 0 0-8.6 0L7 13.6 3 13z" />
+      </g>
       <g id="i-ajustes">
         <circle cx="12" cy="12" r="3" />
         <path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z" />
@@ -173,19 +188,46 @@
     </div>
   </section>
 
-  <!-- Modo llamada: ocupa la pantalla para que se vea de lejos qué está
-       pasando (escuchando / pensando / hablando). -->
-  <div class="llamada" id="llamada" hidden>
-    <p class="llamada-estado" id="llamada-estado">Escuchando…</p>
-    <div class="llamada-orbe" id="llamada-orbe"></div>
-    <div class="llamada-botones">
-      <button class="llamada-btn" id="llamada-mute" type="button" aria-pressed="false">
-        Silenciar
-      </button>
-      <button class="llamada-btn colgar" id="llamada-colgar" type="button">
-        Colgar
-      </button>
+  <!-- Modo llamada. Es un walkie-talkie: mantener pulsado el orbe para hablar.
+       El estado se lee por color y movimiento del orbe, no solo por el texto,
+       para que se entienda de reojo. -->
+  <div class="llamada" id="llamada" hidden data-estado="listo">
+    <div class="orbe-zona">
+      <span class="orbe-anillo"></span>
+      <span class="orbe-anillo"></span>
+      <span class="orbe-anillo"></span>
+      <div class="orbe-cuerpo" id="llamada-orbe" role="button" tabindex="0"
+           aria-label="Mantén pulsado para hablar"></div>
     </div>
+
+    <div class="llamada-texto">
+      <p class="llamada-estado" id="llamada-estado">Listo</p>
+      <p class="llamada-pista" id="llamada-pista">Mantén pulsado el círculo para hablar</p>
+    </div>
+
+    <div class="llamada-botones">
+      <div class="llamada-accion">
+        <button class="llamada-btn" id="llamada-mute" type="button" aria-pressed="false"
+                aria-label="Silenciar la voz de Shana">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-altavoz" /></svg>
+        </button>
+        <span class="llamada-btn-etiqueta" id="llamada-mute-txt">Voz</span>
+      </div>
+      <div class="llamada-accion">
+        <button class="llamada-btn colgar" id="llamada-colgar" type="button" aria-label="Colgar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-colgar" /></svg>
+        </button>
+        <span class="llamada-btn-etiqueta">Colgar</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Visor de imagen. Se abre al tocar una foto del chat. -->
+  <div class="visor" id="visor" hidden>
+    <button class="visor-cerrar" id="visor-cerrar" type="button" aria-label="Cerrar">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cerrar" /></svg>
+    </button>
+    <img id="visor-img" alt="" />
   </div>
 
   <form class="composer" id="composer">

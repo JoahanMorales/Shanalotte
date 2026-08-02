@@ -25,6 +25,19 @@ CREATE TABLE IF NOT EXISTS recordatorios (
 );
 CREATE INDEX IF NOT EXISTS idx_rec_pendientes ON recordatorios (vence_en, notificado_en);
 
+-- Imágenes que el usuario adjunta al chat.
+--
+-- Los bytes van a disco (DATA_DIR/imagenes/) y aquí solo los metadatos: meter
+-- base64 en SQLite hincharía la base varios MB por foto y haría lento cualquier
+-- SELECT. Guardar la ruta permite además servirlas con caché del navegador.
+CREATE TABLE IF NOT EXISTS imagenes (
+    id         TEXT PRIMARY KEY,          -- uuid4, es también el nombre del archivo
+    user_id    TEXT NOT NULL,
+    mime       TEXT NOT NULL,
+    bytes      INTEGER NOT NULL,
+    creada_en  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS suscripciones (
     endpoint   TEXT PRIMARY KEY,
     datos      TEXT NOT NULL,
