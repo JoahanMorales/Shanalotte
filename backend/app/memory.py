@@ -96,6 +96,40 @@ def _build():
     })
 
 
+def _sin_razonamiento_en_mem0() -> None:
+    """Evita que Gemma razone en las llamadas que hace Mem0.
+
+    Mem0 arma el payload de Ollama a mano y nunca manda `think`, así que un
+    modelo con razonamiento integrado piensa en cada extracción de recuerdos.
+    Medido en la Jetson: las respuestas de Shana alternaban entre 3s y 30s
+    según si esa petición tocaba la memoria o no.
+
+    Mem0 tampoco deja pasar parámetros extra —`generate_response` ignora sus
+    kwargs al construir el payload—, así que se envuelve el cliente de Ollama.
+    Se hace aquí y no parcheando el venv para que sobreviva a un reinstall.
+
+    Solo afecta a Mem0: Shana habla con Ollama por httpx, no por esta librería.
+    """
+    try:
+        from ollama import Client
+    except ImportError:
+        return
+
+    if getattr(Client.chat, "_shana_envuelto", False):
+        return
+
+    original = Client.chat
+
+    def chat(self, *args, **kwargs):
+        # setdefault y no asignación directa: si algún día Mem0 empieza a
+        # mandar `think`, mandará el suyo y esto no se entromete.
+        kwargs.setdefault("think", False)
+        return original(self, *args, **kwargs)
+
+    chat._shana_envuelto = True
+    Client.chat = chat
+
+
 def _client():
     """Devuelve el cliente Mem0, o None si no se puede (Qdrant caído, etc.).
 
@@ -106,6 +140,7 @@ def _client():
     if _memory is not None or _init_failed:
         return _memory
     try:
+        _sin_razonamiento_en_mem0()
         _memory = _build()
         log.info("Memoria Mem0 lista (Qdrant en %s)", config.QDRANT_URL)
     except Exception as exc:
