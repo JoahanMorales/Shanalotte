@@ -6,6 +6,7 @@ import * as grafo from "./grafo.js";
 import {
   VOZ, vozCargarEstado, vozIniciarGrabacion, vozDetenerGrabacion,
   vozDecir, vozCallar, vozDesbloquear, vozAnalizador, sonar, tocar, esperar,
+  hapticaDisponible,
 } from "./voz.js";
 
 const $ = (id) => document.getElementById(id);
@@ -1277,6 +1278,15 @@ async function pintarAjustes() {
   await vozCargarEstado();
   const e = VOZ.estado;
 
+  const hay = hapticaDisponible();
+  const esApple = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+                  (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  $("estado-haptica").textContent = !hay
+    ? "Este dispositivo no puede vibrar desde el navegador."
+    : esApple
+      ? "Disponible por el interruptor nativo de iOS (Safari 17.4+). Pruébala: si no la notas, tu versión de iOS no lo permite."
+      : "Disponible.";
+
   $("estado-escuchar").textContent = e.escuchar
     ? "Whisper está listo. Corre en el dispositivo: tu voz no sale de aquí."
     : "No disponible: falta compilar whisper.cpp o descargar el modelo.";
@@ -1350,6 +1360,13 @@ $("probar-voz")?.addEventListener("click", async () => {
   msgFugaz("Generando audio…");
   const fallo = await vozDecir("Hola, soy Shana. Si me oyes, la voz funciona.");
   msgFugaz(fallo ? `No sonó: ${fallo}` : "Sonó correctamente.");
+});
+
+$("probar-vibrar")?.addEventListener("click", () => {
+  // El toque real importa: la háptica de iOS solo salta con activación del
+  // usuario, así que probarla desde un botón es la comprobación honesta.
+  tocar("medio");
+  msgFugaz("Si no la notaste, tu iOS no expone la háptica al navegador.");
 });
 
 $("importar-voces").addEventListener("click", async () => {

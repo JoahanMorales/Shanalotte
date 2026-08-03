@@ -296,14 +296,92 @@ export function sonar(nombre) {
   }
 }
 
-/** Vibración corta. No hace nada en iPhone: iOS no expone la API. */
+// ── Háptica ─────────────────────────────────────────────────────────────────
+//
+// En Android basta navigator.vibrate. iOS Safari NO lo implementa, pero desde
+// Safari 17.4 existe una rendija: `<input type="checkbox" switch>` dibuja el
+// interruptor nativo de iOS, y ese control dispara la háptica del sistema al
+// cambiar de estado. Es el único componente web que la expone en iPhone.
+//
+// Condiciones que hay que respetar para que funcione, y que son fáciles de
+// romper sin darse cuenta:
+//
+//   · El input tiene que estar RENDERIZADO. Con display:none o
+//     visibility:hidden no hay control nativo y no hay háptica. Se esconde
+//     con opacity 0 y tamaño mínimo, que sí cuenta como renderizado.
+//   · La háptica salta con el CAMBIO de estado, así que hay que alternarlo:
+//     ponerlo siempre en `true` solo vibra la primera vez.
+//   · Necesita activación del usuario. En la app todas las llamadas cuelgan de
+//     un toque previo, así que se cumple.
+//
+// Es un efecto secundario no documentado como API, no una garantía: si Apple
+// lo cierra, se pierde la vibración pero nada más deja de funcionar.
+
+let _switchHaptico = null;
+
+function _soportaSwitch() {
+  // Safari 17.4+ expone la propiedad `switch` en HTMLInputElement.
+  return "switch" in document.createElement("input");
+}
+
+function _prepararSwitch() {
+  if (_switchHaptico || !_soportaSwitch()) return _switchHaptico;
+  const i = document.createElement("input");
+  i.type = "checkbox";
+  i.setAttribute("switch", "");
+  i.setAttribute("aria-hidden", "true");
+  i.tabIndex = -1;
+  // Renderizado pero invisible e intocable. NO usar display:none.
+  i.style.cssText =
+    "position:fixed;bottom:0;left:0;width:1px;height:1px;opacity:0;" +
+    "pointer-events:none;margin:0;padding:0;border:0;appearance:auto;";
+  document.body.appendChild(i);
+  _switchHaptico = i;
+  return i;
+}
+
+/** Vibración corta.
+ *
+ *  Android: navigator.vibrate con un patrón por intensidad.
+ *  iPhone:  se alterna un `<input switch>` oculto, que dispara la háptica del
+ *           sistema (Safari 17.4+). Ahí la intensidad no se puede elegir: iOS
+ *           da siempre el mismo toque ligero, así que para "medio" y "fuerte"
+ *           se repite espaciado, que es lo más cerca que se puede estar. */
 export function tocar(intensidad = "leve") {
   const patrones = { leve: 12, medio: [18, 26, 18], fuerte: [30, 40, 30] };
-  try {
-    navigator.vibrate?.(patrones[intensidad] ?? 12);
-  } catch {
-    /* ignorado a propósito */
+
+  if (typeof navigator.vibrate === "function") {
+    try {
+      navigator.vibrate(patrones[intensidad] ?? 12);
+      return;
+    } catch {
+      /* sigue al plan B */
+    }
   }
+
+  const sw = _prepararSwitch();
+  if (!sw) return;
+
+  const golpes = intensidad === "leve" ? 1 : intensidad === "medio" ? 2 : 3;
+  for (let n = 0; n < golpes; n++) {
+    // 70 ms entre toques: menos se funde en uno solo, más se oye como dos
+    // eventos separados en vez de una vibración con cuerpo.
+    setTimeout(() => {
+      try {
+        sw.checked = !sw.checked;
+        // Algunas versiones solo emiten la háptica si el cambio pasa por el
+        // flujo de eventos del control, no por asignar la propiedad.
+        sw.dispatchEvent(new Event("change", { bubbles: true }));
+      } catch {
+        /* ignorado a propósito */
+      }
+    }, n * 70);
+  }
+}
+
+/** Para poder decir en Ajustes si este dispositivo vibrará o no. */
+export function hapticaDisponible() {
+  return typeof navigator.vibrate === "function" || _soportaSwitch();
 }
 
 export function esperar(ms) {
