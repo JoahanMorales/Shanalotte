@@ -197,6 +197,32 @@ HERRAMIENTAS = {
 }
 
 
+def mensajes_de_herramienta(nombre: str, args: dict, contenido: str) -> list[dict]:
+    """Cómo se le cuenta al modelo lo que hizo una herramienta.
+
+    Van **siempre en pareja**: primero el `assistant` que dice que la llamó, y
+    después el `tool` con el resultado. Un mensaje `tool` suelto parece
+    equivalente —lleva el mismo texto— y no lo es: la plantilla de chat de
+    Gemma 4 **descarta** un `tool` que no venga precedido de su `tool_calls`, y
+    el modelo responde como si la herramienta no hubiera devuelto nada.
+
+    Se notó al cambiar de modelo. Con qwen2.5 el mensaje suelto colaba, así que
+    el router llevaba tiempo mandándolo así; con Gemma, `buscar_notas`
+    encontraba la nota y Shana contestaba «no tengo ninguna nota guardada».
+    Medido contra Ollama con el mismo contenido: sin la pareja no lo ve, con la
+    pareja lo lee y lo cita.
+
+    Por eso vive aquí y no en `main.py`: el modo `tools` de `stream_chat` ya
+    construye la pareja con las llamadas reales del modelo, y las dos rutas
+    tienen que hablarle a Ollama igual.
+    """
+    return [
+        {"role": "assistant", "content": "",
+         "tool_calls": [{"function": {"name": nombre, "arguments": args or {}}}]},
+        {"role": "tool", "name": nombre, "content": contenido},
+    ]
+
+
 def _tool_args(call: dict) -> dict:
     """Saca los argumentos de una llamada, tolerando formatos raros."""
     args = call.get("function", {}).get("arguments", {})

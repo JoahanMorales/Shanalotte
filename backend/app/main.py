@@ -66,6 +66,38 @@ def _dice_que_actuo(texto: str) -> bool:
     return bool(_AFIRMA_ACCION.search(texto or ""))
 
 
+def herramientas_activas(hay_imagenes: bool = False) -> list[str]:
+    """Qué herramientas puede usar este turno, según lo que esté encendido.
+
+    Esta lista es también el **filtro del router**: `planificar()` devuelve un
+    plan y solo se ejecuta si su herramienta está aquí. Por eso olvidarse de
+    añadir una no da error — el plan se descarta en silencio y el modelo se
+    queda redactando una respuesta sobre algo que nunca ocurrió. Pasó con el
+    horario: `router.py` llevaba semanas devolviendo `guardar_horario` y aquí
+    no estaba, así que las clases no se guardaban nunca desde el chat y solo la
+    red de seguridad de `_dice_que_actuo()` lo delataba. De ahí
+    `tests/test_herramientas.py`, que compara esta lista con lo que el router
+    puede pedir.
+
+    Con una imagen de por medio no se enruta ni se ofrecen herramientas: la
+    intención es "mira esto", que no es ninguna de las del router, y el
+    clasificador solo ve el texto — que suele ser un "¿qué es esto?" vacío de
+    señal. Va directo al modelo, que es quien puede verla.
+    """
+    if hay_imagenes:
+        return []
+    nombres: list[str] = []
+    if config.WEB_SEARCH:
+        nombres.append("buscar_web")
+    if config.RECORDATORIOS:
+        nombres.append("crear_recordatorio")
+    if config.NOTAS:
+        nombres += ["crear_nota", "buscar_notas"]
+    if config.HORARIO:
+        nombres += ["guardar_horario", "consultar_horario"]
+    return nombres
+
+
 class Message(BaseModel):
     role: str
     content: str
@@ -73,9 +105,10 @@ class Message(BaseModel):
     # acepta en el propio mensaje y Gemma 4 las lee con su proyector de visión
     # (que ya viene cargado: es ~1 GB del proceso).
     #
-    # Solo tienen sentido en mensajes del usuario. Si el modelo no fuera
-    # multimodal, Ollama las ignoraría en silencio — de ahí la comprobación en
-    # /api/capacidades.
+    # Solo tienen sentido en mensajes del usuario. OJO: si el modelo no fuera
+    # multimodal, Ollama las ignoraría **en silencio** y Shana contestaría sobre
+    # una foto que no ha visto. `GET /health` publica el modelo en uso;
+    # `ollama show <modelo>` es lo que dice si tiene `vision`.
     images: list[str] | None = None
     # Ids de imágenes ya subidas con POST /api/imagenes. Es la vía normal: el
     # navegador las sube al elegirlas, así el historial guarda una URL corta en
@@ -396,6 +429,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
         web_search=config.WEB_SEARCH,
         recordatorios=config.RECORDATORIOS,
         notas=config.NOTAS,
+        horario=config.HORARIO,
         con_imagen=hay_imagenes,
     )
     ultimo_usuario = next(
@@ -414,18 +448,7 @@ async def chat(req: ChatRequest) -> StreamingResponse:
 
     messages = [{"role": "system", "content": system_prompt}] + turno
 
-    # Con una imagen de por medio no se enruta ni se ofrecen herramientas: la
-    # intención es "mira esto", que no es ninguna de las del router, y el
-    # clasificador solo ve el texto — que suele ser un "¿qué es esto?" vacío
-    # de señal. Va directo al modelo, que es quien puede verla.
-    herramientas: list[str] = []
-    if not hay_imagenes:
-        if config.WEB_SEARCH:
-            herramientas.append("buscar_web")
-        if config.RECORDATORIOS:
-            herramientas.append("crear_recordatorio")
-        if config.NOTAS:
-            herramientas += ["crear_nota", "buscar_notas"]
+    herramientas = herramientas_activas(hay_imagenes)
 
     async def event_stream():
         def encode(event: dict) -> str:
@@ -462,9 +485,12 @@ async def chat(req: ChatRequest) -> StreamingResponse:
                 contenido = resultado.pop("contenido", "")
                 yield encode(resultado)
                 uso_herramienta = True
-                mensajes_modelo = messages + [
-                    {"role": "tool", "name": plan["herramienta"], "content": contenido}
-                ]
+                # La pareja assistant+tool la arma ollama_client: un mensaje
+                # `tool` suelto lo descarta la plantilla de Gemma 4 y el modelo
+                # contesta como si la herramienta no hubiera devuelto nada.
+                mensajes_modelo = messages + ollama_client.mensajes_de_herramienta(
+                    plan["herramienta"], plan["args"], contenido
+                )
                 usar_tools = []
 
             async for event in ollama_client.stream_chat(

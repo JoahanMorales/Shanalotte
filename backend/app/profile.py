@@ -50,6 +50,7 @@ def build_system_prompt(
     web_search: bool = False,
     recordatorios: bool = False,
     notas: bool = False,
+    horario: bool = False,
     con_imagen: bool = False,
 ) -> str:
     """Construye el system prompt: personalidad de Shana + lo que sabe del usuario."""
@@ -108,6 +109,19 @@ def build_system_prompt(
             "Cuando te pasen notas guardadas, responde con lo que digan y nada "
             "más: son sus palabras, no las reinterpretes ni las completes. Si no "
             "hay ninguna que encaje, dilo en vez de inventarte lo que pudo anotar."
+        )
+
+    if horario:
+        persona += (
+            "\n\nEl horario de clases del usuario lo llevan las herramientas "
+            "guardar_horario y consultar_horario. Cuando te devuelvan qué clase "
+            "tiene ahora, en qué salón o con qué profesor, repítelo **tal cual**: "
+            # Es el motivo por el que el horario no lo resuelve el modelo (ver
+            # horario.py). Un salón inventado no se nota — suena igual de seguro
+            # que el correcto — y manda al usuario al edificio equivocado.
+            "el salón y la hora salen de su tabla, no de tu memoria, y nunca "
+            "debes completarlos ni corregirlos por tu cuenta. Si la herramienta "
+            "dice que no hay clase, díselo en vez de suponer una."
         )
 
     lines: list[str] = []

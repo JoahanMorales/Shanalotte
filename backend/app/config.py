@@ -83,6 +83,10 @@ RECORDATORIOS: bool = os.getenv("SHANA_RECORDATORIOS", "1").lower() not in ("0",
 
 NOTAS: bool = os.getenv("SHANA_NOTAS", "1").lower() not in ("0", "false", "no")
 
+# Horario de clases (ver horario.py). Mismo patrón que las demás: apagarlo quita
+# las herramientas del chat, pero /api/horario sigue existiendo para la interfaz.
+HORARIO: bool = os.getenv("SHANA_HORARIO", "1").lower() not in ("0", "false", "no")
+
 # Router: clasifica la intención en una llamada aparte antes de responder, en vez
 # de darle las herramientas al modelo y que decida sobre la marcha (ver router.py).
 # Cuesta ~0.8s por mensaje y a cambio quita ~300 tokens de esquemas de la llamada
