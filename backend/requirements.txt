@@ -11,3 +11,8 @@ ollama==0.6.2
 
 # Notificaciones push (Web Push + VAPID)
 pywebpush==2.3.0
+
+# Lee el .env de la raíz (config.py). El import va en un try/except, así que sin
+# esto no falla nada: simplemente se ignora el archivo en silencio y con él la
+# key de ElevenLabs, que es justo el fallo que costó encontrar la primera vez.
+python-dotenv==1.2.2
